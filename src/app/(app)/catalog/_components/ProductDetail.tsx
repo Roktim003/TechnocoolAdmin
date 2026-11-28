@@ -11,7 +11,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { Tabs } from "@/components/ui/Tabs";
 import { Tag } from "@/components/ui/Tag";
 import { api, errorMessage, type Page } from "@/lib/api-client";
-import { formatDateTime, formatMoney } from "@/shared/time/format";
+import { formatDateTime, formatMoney, formatUsd } from "@/shared/time/format";
 import { PriceHistoryTable } from "../../purchases/_components/PriceHistoryTable";
 import { ProductStock } from "./ProductStock";
 import { SOURCE_LABEL, STATUS_LABEL, type CatalogCaps, type ProductDto } from "./types";
@@ -44,6 +44,10 @@ const FIELD_LABELS: Record<string, string> = {
   unit: "Unit",
   purchaseCost: "Purchase cost",
   sellingPrice: "Selling price",
+  priceCurrency: "Price currency",
+  usdRate: "USD rate",
+  purchaseCostUsd: "Purchase cost (USD)",
+  sellingPriceUsd: "Selling price (USD)",
   purchaseUnit: "Purchase unit",
   purchaseUnitFactor: "Conversion factor",
   minStockLevel: "Min stock level",
@@ -305,8 +309,11 @@ export function ProductDetail({
                 Price
               </h2>
               <dl className={styles.dl}>
-                {caps.seeCost ? <Field label="Purchase cost">{formatMoney(p.purchaseCost)}</Field> : null}
-                <Field label="Selling price">{formatMoney(p.sellingPrice)}</Field>
+                {caps.seeCost ? (
+                  <Field label="Purchase cost">{p.purchaseCostUsd ? `${formatUsd(p.purchaseCostUsd)} (${formatMoney(p.purchaseCost)})` : formatMoney(p.purchaseCost)}</Field>
+                ) : null}
+                <Field label="Selling price">{p.sellingPriceUsd ? `${formatUsd(p.sellingPriceUsd)} (${formatMoney(p.sellingPrice)})` : formatMoney(p.sellingPrice)}</Field>
+                {p.usdRate ? <Field label="Exchange rate">{`1 USD = ৳ ${p.usdRate.replace(/(\.\d{2}\d*?)0+$/, "$1")}`}</Field> : null}
               </dl>
             </section>
 

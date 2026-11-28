@@ -291,7 +291,9 @@ export const UpdateSettingsSchema = z
   .object({
     defaultSalesVatPercent: PercentSchema.optional(),
     adminWriteOffNeedsApproval: z.boolean().optional(),
+    entriesNeedApproval: z.boolean().optional().openapi({ description: "On: only inventory FULL posts entries directly, others submit for verification. Off (default): everyone who can create entries posts them (GRNs whose cost the user can't see still go to an approver)." }),
     allowAdminBelowCostSale: z.boolean().optional(),
+    countsNeedApproval: z.boolean().optional().openapi({ description: "On: a submitted stock count is approved by another user with inventory APPROVE. Off (default): everyone who can count reviews and posts it, the submitter included." }),
     importDocsRequiredToPost: z
       .array(ImportDocTypeSchema)
       .max(5)

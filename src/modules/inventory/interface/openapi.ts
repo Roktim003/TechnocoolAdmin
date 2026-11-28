@@ -286,7 +286,7 @@ const Timestamps = { isActive: z.boolean(), createdAt: z.string(), updatedAt: z.
 const CustomerDto = registry.register("Customer", z.object({ id: z.string().uuid(), name: z.string(), contactPerson: z.string().nullable(), phone: z.string().nullable(), email: z.string().nullable(), address: z.string().nullable(), ...Timestamps }));
 const SettingsDto = registry.register(
   "InventorySettings",
-  z.object({ defaultSalesVatPercent: z.string(), adminWriteOffNeedsApproval: z.boolean(), allowAdminBelowCostSale: z.boolean(), fiscalYearStartMonth: z.number().int(), importDocsRequiredToPost: z.array(ImportDocTypeSchema) }),
+  z.object({ defaultSalesVatPercent: z.string(), adminWriteOffNeedsApproval: z.boolean(), entriesNeedApproval: z.boolean(), countsNeedApproval: z.boolean(), allowAdminBelowCostSale: z.boolean(), fiscalYearStartMonth: z.number().int(), importDocsRequiredToPost: z.array(ImportDocTypeSchema) }),
 );
 
 /* ── stock entries ── */
@@ -300,7 +300,7 @@ path(
   "post",
   "/stock-entries",
   "Create a stock entry",
-  `${CREATE} \`action\`: draft (save), submit (→ PENDING, reserves stock for OUT/transfer), post (FULL only; posts immediately). Opening stock is FULL only. ${STOCK_WRITE} ${COST}`,
+  `${CREATE} \`action\`: draft (save), submit (→ PENDING, reserves stock for OUT/transfer), post (posts immediately, when the user may post this entry directly: inventory FULL, or everyone with CREATE while the setting \`entriesNeedApproval\` is off, except GRNs whose cost the user can't see (GRN Imported, GRN Local without a PO); 403 otherwise). Opening stock is FULL only. ${STOCK_WRITE} ${COST}`,
   { request: { headers: RequiredKey, ...body(CreateEntrySchema) }, responses: { 201: json(dataOf(EntryDto), "Created"), ...errors(400, 401, 403, 404, 409, 422) } },
 );
 
@@ -321,7 +321,7 @@ path("patch", "/stock-entries/{id}", "Edit a draft or rejected entry", `${CREATE
 
 for (const [action, summary, level, extra, req] of [
   ["submit", "Submit for verification", CREATE, "Creator only. → PENDING; OUT and transfer entries reserve their stock and serials.", optionalBody(ApproveSchema)],
-  ["post", "Post a draft or rejected entry directly", FULL, "Write-offs need verification when the setting is on (422 APPROVAL_REQUIRED). GRN (Imported): 422 IMPORT_DOCS_MISSING until every required document has a number and a file.", optionalBody(ApproveSchema)],
+  ["post", "Post a draft or rejected entry directly", CREATE, "Same rule as creating with action post (403 when the entry needs verification); only inventory FULL posts someone else's draft. Write-offs need verification while `adminWriteOffNeedsApproval` is on. GRN (Imported): 422 IMPORT_DOCS_MISSING until every required document has a number and a file.", optionalBody(ApproveSchema)],
   ["approve", "Approve (verify) a pending entry", APPROVE, "Not the creator; warehouse in scope. Posts it (transfers become DISPATCHED). GRN (Imported): 422 IMPORT_DOCS_MISSING until every required document has a number and a file.", optionalBody(ApproveSchema)],
   ["reject", "Reject a pending entry", APPROVE, "Reason required; releases the reservation. The creator can edit and resubmit.", body(ReasonSchema)],
   ["cancel", "Cancel a draft, pending or rejected entry", CREATE, "Creator or FULL. Releases any reservation.", {}],

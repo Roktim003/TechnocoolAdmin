@@ -1,6 +1,7 @@
-import { getWebPrincipal } from "@/modules/identity/interface/web-session";
+import { getWebPrincipal, getWebSessionSecondsLeft } from "@/modules/identity/interface/web-session";
 import { hasPermission } from "@/shared/rbac/guards";
 import { AppShell } from "@/components/shell/AppShell";
+import { SessionKeeper } from "@/components/shell/SessionKeeper";
 import { SessionRefresher } from "@/components/shell/SessionRefresher";
 import { visibleNav } from "./nav";
 
@@ -18,6 +19,7 @@ export default async function AuthenticatedLayout({ children }: { children: Reac
       canSearchUsers={hasPermission(principal, "users", "FULL")}
     >
       {children}
+      <SessionKeeper secondsLeft={await getWebSessionSecondsLeft()} />
     </AppShell>
   );
 }

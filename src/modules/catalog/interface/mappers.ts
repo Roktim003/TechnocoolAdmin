@@ -21,7 +21,7 @@ export function toPhotoDto(p: ProductPhoto): PhotoDto {
   };
 }
 
-/** purchaseCost is always mapped; the route wrapper strips it for roles without seeCost. */
+/** purchaseCost and purchaseCostUsd are always mapped; the route wrapper strips them for roles without seeCost. */
 export function toProductSummaryDto(p: Product): ProductSummaryDto {
   const primary = p.photos.find((ph) => ph.isPrimary) ?? p.photos[0];
   return {
@@ -34,6 +34,10 @@ export function toProductSummaryDto(p: Product): ProductSummaryDto {
     unit: p.unit,
     sellingPrice: p.sellingPrice,
     purchaseCost: p.purchaseCost,
+    priceCurrency: p.priceCurrency,
+    usdRate: p.usdRate,
+    sellingPriceUsd: p.sellingPriceUsd,
+    purchaseCostUsd: p.purchaseCostUsd,
     status: p.status,
     source: p.source,
     trackSerial: p.trackSerial,

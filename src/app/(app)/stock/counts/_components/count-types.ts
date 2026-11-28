@@ -29,6 +29,8 @@ export interface CountDto {
   scopeIds: string[];
   blindCount: boolean;
   systemVisible: boolean;
+  /** Inventory setting: a submitted count needs another approver (else whoever can count posts it). */
+  approvalRequired: boolean;
   status: CountStatus;
   notes: string | null;
   createdBy: { id: string; name: string };

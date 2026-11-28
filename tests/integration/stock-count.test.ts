@@ -42,6 +42,37 @@ async function counting(scopeIds: string[], opts: Record<string, unknown> = {}, 
 }
 
 describe("stock count lifecycle", () => {
+  it("with approval off (the default) the counter reviews and posts the count; with it on they can't", async () => {
+    const p = await product(token);
+    await grn(token, A, [{ productId: p.id, qty: 5, unitPrice: "40" }]);
+    const counter = await userToken(token, "Store Manager", ["A"]);
+    const c = await counting([p.id], { blindCount: true }, counter.token);
+    expect(c).toMatchObject({ approvalRequired: false, systemVisible: false });
+    await countLine(c.id, lineOf(c, p.id).id, counter.token, { countedQty: "3" });
+    const sub = (await submitCount(c.id, counter.token)).body.data;
+    // Submitted: the counter may review it, so the system quantities show even in a blind count.
+    expect(sub).toMatchObject({ status: "SUBMITTED", systemVisible: true });
+    expect(sub.actions).toMatchObject({ approve: true, requestRecount: true });
+    expect((await variance(c.id, counter.token)).body.data.lines[0]).toMatchObject({ variance: "-2.000" });
+    expect(await prisma.notification.count({ where: { type: "STOCK_COUNT_SUBMITTED" } })).toBe(0);
+
+    const done = await approveCount(c.id, counter.token);
+    expect(done.status).toBe(200);
+    expect(done.body.data.status).toBe("APPROVED");
+    expect(await balance(p.id, "A")).toMatchObject({ onHand: "3.000" });
+
+    // A viewer still can't post a count.
+    const p2 = await product(token);
+    await grn(token, A, [{ productId: p2.id, qty: 1, unitPrice: "10" }]);
+    const c2 = await counting([p2.id], {}, counter.token);
+    await countLine(c2.id, lineOf(c2, p2.id).id, counter.token, { countedQty: "1" });
+    await submitCount(c2.id, counter.token);
+    await prisma.inventorySettings.upsert({ where: { id: 1 }, create: { id: 1, countsNeedApproval: true }, update: { countsNeedApproval: true } });
+    const blocked = await approveCount(c2.id, counter.token);
+    expect(blocked.status).toBe(403);
+    expect((await getCount(c2.id, counter.token)).body.data).toMatchObject({ approvalRequired: true, actions: { approve: false } });
+  });
+
   it("numbers SC-FY-0001, snapshots system qty at start, and adds damaged lines", async () => {
     const p = await product(token);
     await grn(token, A, [{ productId: p.id, qty: 5, unitPrice: "100" }]);
@@ -180,7 +211,8 @@ describe("stock count lifecycle", () => {
     expect(sub.body.data.status).toBe("SUBMITTED");
     expect(lineOf(sub.body.data, z.id)).toMatchObject({ countedQty: "0.000", notCounted: true });
 
-    // The submitter can't approve; a Store Manager can't either.
+    // With "counts need approval" on: the submitter can't approve; a Store Manager can't either.
+    await prisma.inventorySettings.upsert({ where: { id: 1 }, create: { id: 1, countsNeedApproval: true }, update: { countsNeedApproval: true } });
     expect((await approveCount(c.id, counter.token)).status).toBe(403);
     const mgr = await userToken(token, "Manager", ["A"]);
     const v = (await variance(c.id, mgr.token)).body.data;

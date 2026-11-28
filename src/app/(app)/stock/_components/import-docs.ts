@@ -18,7 +18,7 @@ export const DOC_LABEL: Record<ImportDocType, string> = {
   BOE: "Bill of Entry",
 };
 export const DOC_NUMBER_FIELD = { BL: "blNo", CO: "coNo", PL: "plNo", CI: "ciNo", BOE: "boeNo" } as const satisfies Record<ImportDocType, keyof ImportShipmentData>;
-export const DEFAULT_REQUIRED: ImportDocType[] = ["CI", "BOE"];
+export const DEFAULT_REQUIRED: ImportDocType[] = [];
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_FILES_PER_DOC = 10;
 export const FILE_ACCEPT = "application/pdf,image/jpeg,image/png";

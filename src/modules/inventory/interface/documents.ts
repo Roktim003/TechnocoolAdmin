@@ -64,7 +64,7 @@ export async function enqueueCountSheet(actor: InventoryActor, countId: string) 
   const c = await counts.get(actor, countId);
   if (c.status === "CANCELLED") throw new BusinessRuleError("This count was cancelled.", "INVALID_STATUS");
   const jobId = randomUUID();
-  const data: CountSheetJob = { countId, kind: "COUNT_SHEET", userId: actor.actorId, userName: actor.name, showSystem: counts.canSeeSystem(actor, c), fileKey: `documents/${jobId}.pdf` };
+  const data: CountSheetJob = { countId, kind: "COUNT_SHEET", userId: actor.actorId, userName: actor.name, showSystem: counts.canSeeSystem(actor, c, await counts.needsApproval()), fileKey: `documents/${jobId}.pdf` };
   await getQueue(QUEUES.documents).add("count-sheet", data, { jobId, ...JOB_OPTS });
   return { jobId, kind: "COUNT_SHEET" as const, status: "queued" as const };
 }

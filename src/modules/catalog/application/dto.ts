@@ -1,6 +1,7 @@
 import { z, emptyToUndefined } from "@/shared/validation/zod";
 import { listQuerySchema } from "@/shared/pagination/list-query";
 import { MoneySchema, QuantitySchema } from "@/shared/money/money";
+import { PRICE_CURRENCIES } from "../domain/pricing";
 import { normalizeCode, PRODUCT_CODE_PATTERN, UNIT_CODE_PATTERN } from "../domain/rules";
 
 /* ───────────────────────────── field helpers ───────────────────────────── */
@@ -38,6 +39,27 @@ const categoryIdSchema = z.string({ required_error: "Choose a category." }).uuid
 const unitIdSchema = z.string({ required_error: "Choose a unit." }).uuid("Choose a unit.");
 /** Optional price on the product form / API: left out, "" or null means 0.00 (both columns are NOT NULL). */
 const optionalPrice = z.preprocess((v) => (v === "" || v === null ? "0" : v), MoneySchema).optional();
+/** Prices entered in USD: the server calculates purchaseCost / sellingPrice (BDT) from them (domain/pricing.ts). */
+const usdPriceShape = {
+  priceCurrency: emptyToUndefined(z.preprocess(upper, z.enum(PRICE_CURRENCIES))).openapi({
+    type: "string",
+    enum: [...PRICE_CURRENCIES],
+    description: "BDT (default): send purchaseCost / sellingPrice. USD: send purchaseCostUsd / sellingPriceUsd and usdRate instead; the BDT prices are calculated.",
+  }),
+  usdRate: emptyToUndefined(
+    z
+      .union([z.string(), z.number()])
+      .transform((v) => String(v).trim().replace(/,/g, ""))
+      .pipe(
+        z
+          .string()
+          .regex(/^\d{1,10}(\.\d{1,4})?$/, "Enter a rate with at most 4 decimals.")
+          .refine((v) => /[1-9]/.test(v), "Exchange rate must be greater than 0."),
+      ),
+  ).openapi({ type: "string", example: "122.50", description: "BDT per 1 USD. Required when priceCurrency is USD." }),
+  purchaseCostUsd: optionalPrice.openapi({ type: "string", example: "500.00", description: "USD. Sensitive: only roles with seeCost may read or set it." }),
+  sellingPriceUsd: optionalPrice.openapi({ type: "string", example: "650.00", description: "USD." }),
+};
 /** Required on the product form / API create, and can't be cleared once set. */
 const requiredModel = z.string({ required_error: "Model number is required." }).trim().min(1, "Model number is required.").max(100, "At most 100 characters.");
 
@@ -82,8 +104,9 @@ export const CreateProductSchema = z
     catalogId: emptyToUndefined(catalogIdSchema).openapi({ description: 'Optional brand (catalog). Left out: the "Other" brand.' }),
     categoryId: emptyToUndefined(categoryIdSchema).openapi({ description: 'Optional. Left out: the "Other" category.' }),
     unitId: emptyToUndefined(unitIdSchema).openapi({ description: 'Optional base unit. Left out: "pcs".' }),
-    purchaseCost: optionalPrice.openapi({ type: "string", description: "Optional, BDT. Left out: 0.00 (it then updates from purchases). Sensitive: only roles with seeCost may read or set it." }),
+    purchaseCost: optionalPrice.openapi({ type: "string", description: "Optional, BDT. Left out: 0.00. Sensitive: only roles with seeCost may read or set it." }),
     sellingPrice: optionalPrice.openapi({ type: "string", description: "Optional, BDT. Left out: 0.00." }),
+    ...usdPriceShape,
     status: ProductStatusSchema.optional(),
   })
   .strict()
@@ -102,6 +125,7 @@ export const UpdateProductSchema = z
     unitId: productFieldShape.unitId.optional(),
     purchaseCost: optionalPrice.openapi({ type: "string", description: 'Sensitive: only roles with seeCost may set it. "" sets 0.00.' }),
     sellingPrice: optionalPrice.openapi({ type: "string", description: '"" sets 0.00.' }),
+    ...usdPriceShape,
     purchaseUnitId: productFieldShape.purchaseUnitId,
     purchaseUnitFactor: productFieldShape.purchaseUnitFactor,
     minStockLevel: productFieldShape.minStockLevel,
@@ -245,8 +269,12 @@ export const ProductSummarySchema = z
     catalog: Ref,
     category: Ref,
     unit: UnitRef,
-    sellingPrice: z.string().openapi({ example: "85000.00" }),
-    purchaseCost: z.string().optional().openapi({ example: "61000.00", description: "Present only for roles with seeCost" }),
+    sellingPrice: z.string().openapi({ example: "85000.00", description: "BDT, always" }),
+    purchaseCost: z.string().optional().openapi({ example: "61000.00", description: "BDT, always. Present only for roles with seeCost" }),
+    priceCurrency: z.enum(PRICE_CURRENCIES).openapi({ description: "Currency the prices were entered in" }),
+    usdRate: z.string().nullable().openapi({ example: "122.5000", description: "BDT per 1 USD; null for BDT products" }),
+    sellingPriceUsd: z.string().nullable(),
+    purchaseCostUsd: z.string().nullable().optional().openapi({ description: "Present only for roles with seeCost" }),
     status: z.enum(["ACTIVE", "DISCONTINUED"]),
     source: z.enum(["IMPORTED", "LOCAL"]).nullable(),
     trackSerial: z.boolean(),

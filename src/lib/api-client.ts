@@ -35,12 +35,48 @@ export interface Page<T> {
   meta: { page: number; pageSize: number; total: number; totalPages: number };
 }
 
+/** When the access cookie expires (ms since epoch), shared by every tab of this browser. */
+const EXPIRES_KEY = "sb:session-expires-at";
+let expiresInMemory = 0;
+
+export function sessionExpiresAt(): number {
+  try {
+    return Number(localStorage.getItem(EXPIRES_KEY)) || expiresInMemory;
+  } catch {
+    return expiresInMemory;
+  }
+}
+
+export function noteSessionExpiry(secondsLeft: number): void {
+  expiresInMemory = Date.now() + secondsLeft * 1000;
+  try {
+    localStorage.setItem(EXPIRES_KEY, String(expiresInMemory));
+  } catch {
+    // Storage blocked: this tab keeps its own copy.
+  }
+}
+
+async function rotate(): Promise<boolean> {
+  const res = await fetch("/api/v1/auth/refresh", { method: "POST", credentials: "same-origin" });
+  if (!res.ok) return false;
+  const body = (await res.json().catch(() => null)) as { data?: { accessTokenExpiresIn?: number } } | null;
+  noteSessionExpiry(body?.data?.accessTokenExpiresIn ?? 0);
+  return true;
+}
+
 let refreshing: Promise<boolean> | null = null;
 
-/** Rotates the refresh cookie; concurrent callers share one request. */
+/**
+ * Rotates the refresh cookie. Concurrent callers in this tab share one request, and tabs take
+ * turns (Web Locks): the server treats a refresh token used twice as stolen and ends the whole
+ * session. A tab that waited while another one rotated uses the new cookies as they are.
+ */
 export function refreshSession(): Promise<boolean> {
-  refreshing ??= fetch("/api/v1/auth/refresh", { method: "POST", credentials: "same-origin" })
-    .then((r) => r.ok)
+  const before = sessionExpiresAt();
+  // A clearly later expiry (not just another tab noting the same token) means a tab rotated while we waited.
+  const turn = async (): Promise<boolean> => (sessionExpiresAt() > before + 5000 && sessionExpiresAt() > Date.now() ? true : rotate());
+  const run = async (): Promise<boolean> => (navigator.locks ? await navigator.locks.request("sb-session-refresh", turn) : await rotate());
+  refreshing ??= run()
     .catch(() => false)
     .finally(() => setTimeout(() => (refreshing = null), 0));
   return refreshing;

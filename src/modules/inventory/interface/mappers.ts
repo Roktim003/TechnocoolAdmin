@@ -1,26 +1,29 @@
 import { hasLevel } from "@/shared/rbac/levels";
 import { d, money } from "../domain/decimal";
-import { CANCELLABLE, EDITABLE } from "../domain/rules";
+import { CANCELLABLE, canPostDirectly, canReviewCount, EDITABLE, type PostingSettings } from "../domain/rules";
 import { ENTRY_TYPE_META, priceIsCost } from "../domain/types";
 import { documentsChecklist, IMPORT_DOC_TYPES, type ImportDocType } from "../domain/import-docs";
 import { canEditImportDocs } from "../application/import-docs.service";
 import type { AttachmentRecord, Customer, EntryRecord, InventoryActor, MovementRecord } from "../application/ports";
-import type { EntryService } from "../application/entry.service";
+import { postingUser, type EntryService } from "../application/entry.service";
 import { lineVariance, type CountRecord, type CountService, type CountSummary } from "../application/count.service";
 import type { OpeningImportRecord, OpeningWarehouse } from "../application/opening.service";
 
 const iso = (v: Date | null) => (v ? v.toISOString() : null);
 
 /** What the viewer may do with an entry (the API enforces the same rules). */
-export function entryActions(e: EntryRecord, a: InventoryActor) {
+export function entryActions(e: EntryRecord, a: InventoryActor, posting?: PostingSettings) {
   const inScope = a.warehouseIds.includes(e.warehouse.id);
   const mine = e.createdBy.id === a.actorId;
   const full = hasLevel(a.level, "FULL");
   const approver = hasLevel(a.level, "APPROVE") && inScope && !mine;
+  // Without the settings, the strictest rule (approval on).
+  const direct = canPostDirectly(postingUser(a), e.type, posting ?? { entriesNeedApproval: true, adminWriteOffNeedsApproval: false }, !!e.purchaseOrder);
   return {
     edit: EDITABLE.includes(e.status) && mine && inScope,
-    submit: EDITABLE.includes(e.status) && mine && inScope,
-    post: EDITABLE.includes(e.status) && full && inScope,
+    /** Offered while approval is on, or when this entry can't be posted directly. */
+    submit: EDITABLE.includes(e.status) && mine && inScope && (!direct || !!posting?.entriesNeedApproval || !posting),
+    post: EDITABLE.includes(e.status) && direct && inScope && (mine || full),
     approve: e.status === "PENDING" && approver,
     reject: e.status === "PENDING" && approver,
     cancel: CANCELLABLE.includes(e.status) && (mine || full),
@@ -56,6 +59,8 @@ function timeline(e: EntryRecord) {
 export interface EntryDtoOptions {
   /** Documents required before posting (inventory setting): adds the documents checklist to GRN (Imported) entries. */
   requiredDocs?: readonly ImportDocType[];
+  /** Inventory settings: whether the viewer may post the entry directly (actions.post / submit). */
+  posting?: PostingSettings;
 }
 
 /** GRN (Imported) document fields of an entry DTO (ciValue is removed without seeCost by the route wrapper). */
@@ -157,7 +162,7 @@ export function toEntryDto(e: EntryRecord, viewer: InventoryActor, opts: EntryDt
     createdAt: e.createdAt.toISOString(),
     updatedAt: e.updatedAt.toISOString(),
     timeline: timeline(e),
-    actions: entryActions(e, viewer),
+    actions: entryActions(e, viewer, opts.posting),
   };
 }
 
@@ -222,12 +227,12 @@ export function groupAttachments(list: AttachmentRecord[]) {
 
 /* ───────────────────────────── stock counts ───────────────────────────── */
 
-export function countActions(c: CountRecord, a: InventoryActor) {
+export function countActions(c: CountRecord, a: InventoryActor, needsApproval = true) {
   const inScope = a.warehouseIds.includes(c.warehouse.id);
   const mine = c.createdBy.id === a.actorId;
   const full = hasLevel(a.level, "FULL");
   const creator = hasLevel(a.level, "CREATE") && inScope;
-  const approver = hasLevel(a.level, "APPROVE") && inScope && c.submittedBy?.id !== a.actorId;
+  const approver = inScope && canReviewCount({ canCreate: hasLevel(a.level, "CREATE"), canApprove: hasLevel(a.level, "APPROVE") }, needsApproval, c.submittedBy?.id === a.actorId);
   return {
     edit: c.status === "DRAFT" && inScope && (mine || full),
     start: c.status === "DRAFT" && creator,
@@ -244,7 +249,7 @@ export function countActions(c: CountRecord, a: InventoryActor) {
  * Count DTO. In a blind count, viewers who aren't approvers for the warehouse don't get system
  * quantities, variances, or which serials were expected (found serials come back without a result).
  */
-export function toCountDto(c: CountRecord, viewer: InventoryActor, systemVisible: boolean) {
+export function toCountDto(c: CountRecord, viewer: InventoryActor, systemVisible: boolean, needsApproval = true) {
   const counted = c.lines.filter((l) => l.countedQty !== null || l.notCounted).length;
   return {
     id: c.id,
@@ -254,6 +259,8 @@ export function toCountDto(c: CountRecord, viewer: InventoryActor, systemVisible
     scopeIds: c.scopeIds,
     blindCount: c.blindCount,
     systemVisible,
+    /** Inventory setting: a submitted count needs another approver (else whoever can count posts it). */
+    approvalRequired: needsApproval,
     status: c.status,
     notes: c.notes,
     createdBy: c.createdBy,
@@ -284,7 +291,7 @@ export function toCountDto(c: CountRecord, viewer: InventoryActor, systemVisible
         serials: systemVisible ? l.serials : l.serials.filter((s) => s.result !== "MISSING").map((s) => ({ serial: s.serial })),
       };
     }),
-    actions: countActions(c, viewer),
+    actions: countActions(c, viewer, needsApproval),
   };
 }
 

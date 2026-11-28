@@ -106,6 +106,8 @@ describe("notification recipients", () => {
     const counter = await person("Store Manager", ["A"]);
     const mgrA = await person("Manager", ["A"]);
     const mgrB = await person("Manager", ["B"]);
+    // Approvers are told about a submitted count only while counts need approval.
+    await prisma.inventorySettings.upsert({ where: { id: 1 }, create: { id: 1, countsNeedApproval: true }, update: { countsNeedApproval: true } });
     const c = await createCount(creator.token, { warehouseId: A, scope: "SELECTED_PRODUCTS", scopeIds: [p.id] });
     await startCount(c.id, creator.token);
     await countLine(c.id, lineOf(c, p.id).id, counter.token, { countedQty: "4" });

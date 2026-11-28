@@ -34,7 +34,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
           ) : null
         }
       />
-      <StockWorkspace caps={caps} warehouses={warehouses} initialTab={initialTab} defaultVat={settings.defaultSalesVatPercent} requiredDocs={settings.importDocsRequiredToPost} initialPoId={po} prefill={prefillType ? { type: prefillType, projectId: project, warehouseId: warehouse } : undefined} entryFilter={entryFilter} />
+      <StockWorkspace caps={caps} warehouses={warehouses} initialTab={initialTab} defaultVat={settings.defaultSalesVatPercent} requiredDocs={settings.importDocsRequiredToPost} entriesNeedApproval={settings.entriesNeedApproval} initialPoId={po} prefill={prefillType ? { type: prefillType, projectId: project, warehouseId: warehouse } : undefined} entryFilter={entryFilter} />
     </>
   );
 }

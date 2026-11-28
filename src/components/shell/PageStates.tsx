@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { getWebPrincipal } from "@/modules/identity/interface/web-session";
 import { PageHeader } from "./PageHeader";
+import { SessionRefresher } from "./SessionRefresher";
 import styles from "./PageStates.module.css";
 
 export function ComingSoon({ title, description }: { title: string; description: string }) {
@@ -15,7 +17,13 @@ export function ComingSoon({ title, description }: { title: string; description:
   );
 }
 
-export function AccessDenied({ what }: { what: string }) {
+/**
+ * "No permission". The access helpers return null both for a role without access and for an
+ * expired session, and a menu click re-renders only the page (not the layout that checks the
+ * session), so an expired session is renewed here instead of being shown as a 403.
+ */
+export async function AccessDenied({ what }: { what: string }) {
+  if (!(await getWebPrincipal())) return <SessionRefresher inline />;
   return (
     <>
       <PageHeader title="Access denied" />

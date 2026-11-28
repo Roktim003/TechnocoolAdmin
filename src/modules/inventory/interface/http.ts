@@ -76,19 +76,21 @@ async function optionalBody<S extends z.ZodTypeAny>(ctx: BaseContext<unknown>, s
  */
 export async function entryDetail(a: InventoryActor, entryId: string) {
   const e = await inventory().entries.get(a, entryId);
-  if (e.type !== "GRN_IMPORT") return toEntryDto(e, a);
+  const posting = await inventory().masters.settings();
+  if (e.type !== "GRN_IMPORT") return toEntryDto(e, a, { posting });
   const docs = inventory().importDocs;
   const required = await docs.required();
   const files = await inventory().attachments.list(a, entryId);
   const importWarnings = await docs.warnings(inventory().uow.store, e.importShipment, { id: e.id, currency: e.currency, lines: e.lines });
-  return { ...toEntryDto(e, a, { requiredDocs: required }), importDocsRequiredToPost: required, importAttachments: groupAttachments(files), importWarnings };
+  return { ...toEntryDto(e, a, { requiredDocs: required, posting }), importDocsRequiredToPost: required, importAttachments: groupAttachments(files), importWarnings };
 }
 
 const entry = (ctx: AuthedContext<unknown>, entryId: string) => entryDetail(actorOf(ctx), entryId);
 
 /** One entry after a write: GRN (Imported) gets its documents checklist. */
 async function entryDto(e: EntryRecord, a: InventoryActor) {
-  return toEntryDto(e, a, e.type === "GRN_IMPORT" ? { requiredDocs: await inventory().importDocs.required() } : {});
+  const posting = await inventory().masters.settings();
+  return toEntryDto(e, a, e.type === "GRN_IMPORT" ? { requiredDocs: await inventory().importDocs.required(), posting } : { posting });
 }
 
 /* ─────────────── stock entries ─────────────── */
@@ -99,7 +101,8 @@ export const entryHandlers = {
     const a = actorOf(ctx);
     const { items, total } = await inventory().entries.list(a, query);
     const requiredDocs = items.some((e) => e.type === "GRN_IMPORT") ? await inventory().importDocs.required() : undefined;
-    return { data: items.map((e) => toEntryDto(e, a, { requiredDocs })), meta: pageMeta(total, query.page, query.pageSize) };
+    const posting = await inventory().masters.settings();
+    return { data: items.map((e) => toEntryDto(e, a, { requiredDocs, posting })), meta: pageMeta(total, query.page, query.pageSize) };
   }),
 
   create: authedRoute(STOCK("CREATE"), async (ctx) => {
@@ -130,7 +133,8 @@ export const entryHandlers = {
     return { data: await entryDto(await inventory().entries.submit(a, entryId, body.confirmBelowCost), a) };
   }),
 
-  post: authedRoute<IdParams>(STOCK("FULL"), async (ctx) => {
+  // CREATE: the service decides who may post directly (inventory settings, canPostDirectly).
+  post: authedRoute<IdParams>(STOCK("CREATE"), async (ctx) => {
     const entryId = id(ctx);
     const body = await optionalBody(ctx, ApproveSchema);
     const a = actorOf(ctx);

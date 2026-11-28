@@ -81,7 +81,7 @@ describe("import template", () => {
     expect(ws.getRow(2).getCell(1).value).toBe("LG-S18ET");
     const lists = wb.getWorksheet("Lists")!;
     const col = (n: number) => (lists.getColumn(n).values as string[]).filter(Boolean);
-    expect(col(1)).toEqual(["Catalogs (brands)", "LG", "Daikin", "Dunham-Bush"]);
+    expect(col(1)).toEqual(["Catalogs (brands)", "LG", "Daikin", "Dunham-Bush", "Other"]);
     expect(col(2)).toContain("VRF / VRV");
     expect(col(3)).toEqual(expect.arrayContaining(["pcs", "set", "m", "roll"]));
   });

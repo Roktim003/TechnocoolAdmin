@@ -64,17 +64,31 @@ describe("POST /products", () => {
     const res = await post({ code: "OK-1", sellingPrice: "-5" });
     expect(res.status).toBe(400);
     const paths = res.body.error.details.map((d: any) => d.path);
-    expect(paths).toEqual(expect.arrayContaining(["name", "catalogId", "categoryId", "unitId", "sellingPrice"]));
+    expect(paths.sort()).toEqual(["model", "name", "sellingPrice"]);
     const decimals = await post(await productBody({ sellingPrice: "10.123" }));
     expect(decimals.status).toBe(400);
   });
 
-  it("requires purchaseCost from roles that can see cost", async () => {
-    const body = await productBody();
-    delete (body as any).purchaseCost;
-    const res = await post(body);
-    expect(res.status).toBe(400);
-    expect(res.body.error.details[0].path).toBe("purchaseCost");
+  it("needs only the name and the model: code from the model, Other / Other / pcs, prices 0.00", async () => {
+    const first = await post({ name: "Minimal", model: "s4 q18/kl3aa" });
+    expect(first.status).toBe(201);
+    expect(first.body.data).toMatchObject({ code: "S4-Q18-KL3AA", catalog: { name: "Other" }, category: { name: "Other" }, unit: { code: "pcs" }, purchaseCost: "0.00", sellingPrice: "0.00", priceCurrency: "BDT", usdRate: null });
+    expect((await post({ name: "Minimal 2", model: "s4 q18/kl3aa" })).body.data.code).toBe("S4-Q18-KL3AA-2");
+  });
+
+  it("prices in USD: BDT is calculated, follows the rate, and goes back to BDT", async () => {
+    const { purchaseCost: _p, sellingPrice: _s, ...body } = await productBody();
+    const noRate = await post({ ...body, priceCurrency: "USD", sellingPriceUsd: "650" });
+    expect(noRate.status).toBe(400);
+    expect(noRate.body.error.details[0].path).toBe("usdRate");
+    const res = await post({ ...body, priceCurrency: "USD", usdRate: "122.5", purchaseCostUsd: "500", sellingPriceUsd: "650" });
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({ priceCurrency: "USD", usdRate: "122.5000", purchaseCostUsd: "500.00", sellingPriceUsd: "650.00", purchaseCost: "61250.00", sellingPrice: "79625.00" });
+    const id = res.body.data.id;
+    expect((await patch(id, { sellingPrice: "5" })).status).toBe(400);
+    expect((await patch(id, { usdRate: "125" })).body.data).toMatchObject({ purchaseCost: "62500.00", sellingPrice: "81250.00" });
+    expect((await patch(id, { name: "Renamed only" })).body.data).toMatchObject({ priceCurrency: "USD", sellingPrice: "81250.00" });
+    expect((await patch(id, { priceCurrency: "BDT", purchaseCost: "1", sellingPrice: "2" })).body.data).toMatchObject({ priceCurrency: "BDT", usdRate: null, purchaseCostUsd: null, sellingPriceUsd: null, purchaseCost: "1.00", sellingPrice: "2.00" });
   });
 
   it("rejects inactive catalog, category and unit (422)", async () => {

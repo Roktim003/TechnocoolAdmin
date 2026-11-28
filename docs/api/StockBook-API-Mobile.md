@@ -3012,8 +3012,12 @@ Only `name` and `model` are required. Code is stored upper-case and can't be cha
 | `model` | string | Yes | 1–100 chars. Can't be cleared later (PATCH with an empty model → 400). |
 | `categoryId` | string (uuid) |  | Optional. Left out: the "Other" category. |
 | `unitId` | string (uuid) |  | Optional base unit. Left out: `pcs`. |
-| `purchaseCost` | string |  | Optional, BDT. Left out or empty: 0.00 (it then updates from purchases). Sensitive: only roles with seeCost may read or set it. |
+| `purchaseCost` | string |  | Optional, BDT. Left out or empty: 0.00. Sensitive: only roles with seeCost may read or set it. |
 | `sellingPrice` | string |  | Optional, BDT, up to 2 decimals. Left out or empty: 0.00. |
+| `priceCurrency` | BDT \| USD |  | BDT (default): send `purchaseCost` / `sellingPrice`. USD: send `purchaseCostUsd` / `sellingPriceUsd` and `usdRate` instead (sending the BDT amounts too → 400); the server calculates the BDT prices. |
+| `usdRate` | string |  | BDT per 1 USD, > 0, up to 4 decimals. Required when `priceCurrency` is USD. |
+| `purchaseCostUsd` | string |  | USD, up to 2 decimals. Sensitive: only roles with seeCost may read or set it. |
+| `sellingPriceUsd` | string |  | USD, up to 2 decimals. |
 | `purchaseUnitId` | string (uuid) or null |  | Unit the product is bought in (e.g. roll); requires purchaseUnitFactor |
 | `purchaseUnitFactor` | string or number or null |  | Base units per purchase unit (e.g. 50 when 1 roll = 50 m) |
 | `minStockLevel` | string or number or null |  |  |
@@ -3031,6 +3035,8 @@ Only `name` and `model` are required. Code is stored upper-case and can't be cha
 | `dimensionsWeight` | string or null |  | max 200 chars |
 | `specifications` | string or null |  | max 5000 chars |
 | `status` | ACTIVE \| DISCONTINUED |  |  |
+
+**Prices in USD:** responses always carry `purchaseCost` / `sellingPrice` in **BDT** (stock, sales and reports use them), plus `priceCurrency`, `usdRate`, `purchaseCostUsd` (seeCost) and `sellingPriceUsd` (null for BDT products). Example: `priceCurrency: "USD", usdRate: "122.50", sellingPriceUsd: "650.00"` → `sellingPrice: "79625.00"`.
 
 **Responses:** 201 Created · 400 Validation error · 401 Not authenticated, or token expired / revoked · 403 Forbidden (missing permission, CSRF rejected, account disabled/locked) · 409 Conflict (duplicate, idempotency key reuse) · 422 Business rule violated
 
@@ -3384,6 +3390,10 @@ Sending a different `code` → 422 CODE_IMMUTABLE. `purchaseCost` is removed fro
 | `unitId` | string (uuid) |  |  |
 | `purchaseCost` | string |  | Sensitive: only roles with seeCost may read or set it. Required for those roles on create. |
 | `sellingPrice` | string |  | BDT, decimal string with up to 2 decimals |
+| `priceCurrency` | BDT \| USD |  | BDT (default): send `purchaseCost` / `sellingPrice`. USD: send `purchaseCostUsd` / `sellingPriceUsd` and `usdRate` instead (sending the BDT amounts too → 400); the server calculates the BDT prices. |
+| `usdRate` | string |  | BDT per 1 USD, > 0, up to 4 decimals. Required when `priceCurrency` is USD. |
+| `purchaseCostUsd` | string |  | USD, up to 2 decimals. Sensitive: only roles with seeCost may read or set it. |
+| `sellingPriceUsd` | string |  | USD, up to 2 decimals. |
 | `purchaseUnitId` | string (uuid) or null |  | Unit the product is bought in (e.g. roll); requires purchaseUnitFactor |
 | `purchaseUnitFactor` | string or number or null |  | Base units per purchase unit (e.g. 50 when 1 roll = 50 m) |
 | `minStockLevel` | string or number or null |  |  |
@@ -3400,6 +3410,8 @@ Sending a different `code` → 422 CODE_IMMUTABLE. `purchaseCost` is removed fro
 | `powerSupply` | string or null |  | max 100 chars |
 | `dimensionsWeight` | string or null |  | max 200 chars |
 | `specifications` | string or null |  | max 5000 chars |
+
+**Prices in USD:** responses always carry `purchaseCost` / `sellingPrice` in **BDT** (stock, sales and reports use them), plus `priceCurrency`, `usdRate`, `purchaseCostUsd` (seeCost) and `sellingPriceUsd` (null for BDT products). Example: `priceCurrency: "USD", usdRate: "122.50", sellingPriceUsd: "650.00"` → `sellingPrice: "79625.00"`.
 
 **Responses:** 200 OK · 400 Validation error · 401 Not authenticated, or token expired / revoked · 403 Forbidden (missing permission, CSRF rejected, account disabled/locked) · 404 Not found · 409 Conflict (duplicate, idempotency key reuse) · 422 Business rule violated
 
@@ -9103,7 +9115,7 @@ Content-Type: application/json
 | **Idempotency-Key** | Required (header) |
 | **Mobile screens** | S-13 |
 
-`action`: draft (save), submit (→ PENDING, reserves stock for OUT/transfer), post (FULL only; posts immediately). Opening stock is FULL only. Changes stock: `Idempotency-Key` header required. Cost fields (`unitCostBdt`, `landedUnitCost`, `costAmount`, `costTotal`, `avgCost`, `stockValue`, `valueChange`…) are removed unless the role has `seeCost`; on entries priced at cost (every type except SALE) `unitPrice`, `amount`, `subtotal`, `grandTotal` and charge amounts are removed too. `profit` needs `seeProfit`.
+`action`: draft (save), submit (→ PENDING, reserves stock for OUT/transfer), post (posts immediately). Who may post directly: inventory FULL always; everyone with CREATE while the inventory setting `entriesNeedApproval` is off (the default), except GRNs whose cost the user can't see (GRN Imported, GRN Local without a PO). Otherwise 403: submit instead. Use `actions.post` / `actions.submit` on the entry and `postingMode` from calculate to show the right button. Opening stock is FULL only. Changes stock: `Idempotency-Key` header required. Cost fields (`unitCostBdt`, `landedUnitCost`, `costAmount`, `costTotal`, `avgCost`, `stockValue`, `valueChange`…) are removed unless the role has `seeCost`; on entries priced at cost (every type except SALE) `unitPrice`, `amount`, `subtotal`, `grandTotal` and charge amounts are removed too. `profit` needs `seeProfit`.
 
 **Request body (application/json)**
 
@@ -12033,7 +12045,7 @@ Content-Type: application/json
 {
   "error": {
     "code": "FORBIDDEN",
-    "message": "Only users with FULL inventory access can post entries directly. Submit it for verification instead.",
+    "message": "This entry needs verification. Submit it for verification instead.",
     "details": [],
     "requestId": "f36f98a6-0cd5-4528-bce4-638ad2b9440b"
   }
@@ -19716,7 +19728,7 @@ Content-Type: application/json
 | | |
 |---|---|
 | **Auth** | Authorization: Bearer <accessToken> |
-| **Who can call** | Requires `inventory` ≥ APPROVE (warehouse in scope, not the person who submitted) |
+| **Who can call** | Requires `inventory` ≥ CREATE, warehouse in scope. While the inventory setting `countsNeedApproval` is on: `inventory` ≥ APPROVE and not the person who submitted (403 otherwise). Use `actions.approve` / `actions.requestRecount` and `approvalRequired` on the count. |
 | **Idempotency-Key** | Required (header) |
 
 `Idempotency-Key` header required. Back to COUNTING with the lines flagged.
@@ -19882,7 +19894,7 @@ Content-Type: application/json
 | | |
 |---|---|
 | **Auth** | Authorization: Bearer <accessToken> |
-| **Who can call** | Requires `inventory` ≥ APPROVE (warehouse in scope, not the person who submitted) |
+| **Who can call** | Requires `inventory` ≥ CREATE, warehouse in scope. While the inventory setting `countsNeedApproval` is on: `inventory` ≥ APPROVE and not the person who submitted (403 otherwise). Use `actions.approve` / `actions.requestRecount` and `approvalRequired` on the count. |
 | **Idempotency-Key** | Required (header) |
 
 `Idempotency-Key` header required. Posts one STOCK_ADJUSTMENT (gains at average cost, losses removed at average cost; MISSING serials written off, UNEXPECTED ones into stock) and unfreezes. No variance → no entry.
@@ -37905,7 +37917,7 @@ Content-Type: application/json
 
 **Example 1: Read inventory settings  (as Admin)**
 
-> inventory FULL only. Default: VAT 15 %, CI + BOE needed before an import GRN can be posted.
+> inventory FULL only. Default: VAT 15 %, no import documents needed before an import GRN can be posted (`importDocsRequiredToPost: []`).
 
 *Request*
 
@@ -37924,6 +37936,8 @@ Content-Type: application/json
   "data": {
     "defaultSalesVatPercent": "15.00",
     "adminWriteOffNeedsApproval": false,
+    "entriesNeedApproval": false,
+    "countsNeedApproval": false,
     "allowAdminBelowCostSale": true,
     "fiscalYearStartMonth": 7,
     "importDocsRequiredToPost": [
@@ -38011,6 +38025,8 @@ Content-Type: application/json
   "data": {
     "defaultSalesVatPercent": "15.00",
     "adminWriteOffNeedsApproval": false,
+    "entriesNeedApproval": false,
+    "countsNeedApproval": false,
     "allowAdminBelowCostSale": true,
     "fiscalYearStartMonth": 7,
     "importDocsRequiredToPost": [

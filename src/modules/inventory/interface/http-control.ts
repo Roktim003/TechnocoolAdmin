@@ -42,7 +42,11 @@ async function optionalBody<S extends z.ZodTypeAny>(ctx: BaseContext<unknown>, s
   return (await ctx.text()).trim() ? ctx.body(schema) : schema.parse({});
 }
 
-const countDto = (c: CountRecord, a: InventoryActor) => toCountDto(c, a, inventory().counts.canSeeSystem(a, c));
+async function countDto(c: CountRecord, a: InventoryActor) {
+  const counts = inventory().counts;
+  const needsApproval = await counts.needsApproval();
+  return toCountDto(c, a, counts.canSeeSystem(a, c, needsApproval), needsApproval);
+}
 
 const stamp = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(new Date());
 
@@ -56,46 +60,47 @@ export const countHandlers = {
   }),
   create: authedRoute({ ...CREATE, idempotent: true }, async (ctx) => {
     const a = actorOf(ctx);
-    return { status: 201, data: countDto(await inventory().counts.create(a, await ctx.body(CreateCountSchema)), a) };
+    return { status: 201, data: await countDto(await inventory().counts.create(a, await ctx.body(CreateCountSchema)), a) };
   }),
   get: authedRoute<{ id: string }>(VIEW, async (ctx) => {
     const a = actorOf(ctx);
-    return { data: countDto(await inventory().counts.get(a, countId(ctx)), a) };
+    return { data: await countDto(await inventory().counts.get(a, countId(ctx)), a) };
   }),
   update: authedRoute<{ id: string }>(CREATE, async (ctx) => {
     const a = actorOf(ctx);
     const id = countId(ctx);
-    return { data: countDto(await inventory().counts.update(a, id, await ctx.body(UpdateCountSchema)), a) };
+    return { data: await countDto(await inventory().counts.update(a, id, await ctx.body(UpdateCountSchema)), a) };
   }),
   start: authedRoute<{ id: string }>(STOCK("CREATE"), async (ctx) => {
     const a = actorOf(ctx);
-    return { data: countDto(await inventory().counts.start(a, countId(ctx)), a) };
+    return { data: await countDto(await inventory().counts.start(a, countId(ctx)), a) };
   }),
   countLine: authedRoute<{ id: string; lineId: string }>(CREATE, async (ctx) => {
     const a = actorOf(ctx);
     const id = countId(ctx);
     const lineId = uuid(ctx.params.lineId, "Count line");
     const c = await inventory().counts.countLine(a, id, lineId, await ctx.body(CountLineSchema));
-    return { data: countDto(c, a) };
+    return { data: await countDto(c, a) };
   }),
   submit: authedRoute<{ id: string }>(STOCK("CREATE"), async (ctx) => {
     const a = actorOf(ctx);
     const id = countId(ctx);
-    return { data: countDto(await inventory().counts.submit(a, id, await optionalBody(ctx, SubmitCountSchema)), a) };
+    return { data: await countDto(await inventory().counts.submit(a, id, await optionalBody(ctx, SubmitCountSchema)), a) };
   }),
-  approve: authedRoute<{ id: string }>(STOCK("APPROVE"), async (ctx) => {
+  // CREATE: the service decides who may review (inventory setting countsNeedApproval, canReviewCount).
+  approve: authedRoute<{ id: string }>(STOCK("CREATE"), async (ctx) => {
     const a = actorOf(ctx);
-    return { data: countDto(await inventory().counts.approve(a, countId(ctx)), a) };
+    return { data: await countDto(await inventory().counts.approve(a, countId(ctx)), a) };
   }),
-  requestRecount: authedRoute<{ id: string }>(STOCK("APPROVE"), async (ctx) => {
+  requestRecount: authedRoute<{ id: string }>(STOCK("CREATE"), async (ctx) => {
     const a = actorOf(ctx);
     const id = countId(ctx);
     const { lineIds } = await ctx.body(RecountSchema);
-    return { data: countDto(await inventory().counts.requestRecount(a, id, lineIds), a) };
+    return { data: await countDto(await inventory().counts.requestRecount(a, id, lineIds), a) };
   }),
   cancel: authedRoute<{ id: string }>(STOCK("CREATE"), async (ctx) => {
     const a = actorOf(ctx);
-    return { data: countDto(await inventory().counts.cancel(a, countId(ctx)), a) };
+    return { data: await countDto(await inventory().counts.cancel(a, countId(ctx)), a) };
   }),
   variance: authedRoute<{ id: string }>(VIEW, async (ctx) => {
     const a = actorOf(ctx);

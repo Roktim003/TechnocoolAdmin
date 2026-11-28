@@ -237,6 +237,10 @@ export interface MovementRecord extends MovementInsert {
 export interface InventorySettings {
   defaultSalesVatPercent: string;
   adminWriteOffNeedsApproval: boolean;
+  /** On: only inventory FULL posts directly. Off: everyone who can create entries (see canPostDirectly). */
+  entriesNeedApproval: boolean;
+  /** On: a submitted count needs another approver. Off: whoever can count posts the adjustment (see canReviewCount). */
+  countsNeedApproval: boolean;
   allowAdminBelowCostSale: boolean;
   fiscalYearStartMonth: number;
   /** Import documents that must have a number and a file before a GRN (Imported) is posted. */

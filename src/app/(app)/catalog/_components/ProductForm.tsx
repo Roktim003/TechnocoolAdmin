@@ -9,6 +9,8 @@ import { FormProblems } from "@/components/ui/FormProblems";
 import { Notification } from "@/components/ui/Notification";
 import { api, ApiError, errorMessage, upload } from "@/lib/api-client";
 import { collect, revealProblems, rules } from "@/lib/validation";
+import { PRICE_CURRENCIES, usdToBdt, type PriceCurrency } from "@/modules/catalog/domain/pricing";
+import { formatMoney } from "@/shared/time/format";
 import { PhotoManager } from "./PhotoManager";
 import type { CatalogCaps, CatalogDto, CategoryDto, PhotoDto, ProductDto, UnitDto } from "./types";
 import styles from "./catalog.module.css";
@@ -28,6 +30,9 @@ const LABELS: Record<string, string> = {
   unitId: "Unit of measure",
   purchaseCost: "Purchase cost",
   sellingPrice: "Selling price",
+  usdRate: "Exchange rate",
+  purchaseCostUsd: "Purchase cost (USD)",
+  sellingPriceUsd: "Selling price (USD)",
   minStockLevel: "Min stock level",
   barcode: "Barcode",
   warrantyMonths: "Warranty",
@@ -45,6 +50,7 @@ const LABELS: Record<string, string> = {
 
 type Values = Record<
   | "name" | "code" | "catalogId" | "model" | "categoryId" | "unitId" | "purchaseCost" | "sellingPrice"
+  | "usdRate" | "purchaseCostUsd" | "sellingPriceUsd"
   | "minStockLevel" | "barcode" | "warrantyMonths" | "defaultSupplierId" | "defaultSupplierName" | "source" | "countryOfOrigin" | "hsCode"
   | "capacity" | "refrigerant" | "powerSupply" | "dimensionsWeight" | "status" | "purchaseUnitId" | "purchaseUnitFactor" | "specifications",
   string
@@ -61,6 +67,9 @@ function initialValues(p: ProductDto | null, catalogId: string | null): Values {
     unitId: s(p?.unit.id),
     purchaseCost: s(p?.purchaseCost),
     sellingPrice: s(p?.sellingPrice),
+    usdRate: s(p?.usdRate).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""),
+    purchaseCostUsd: s(p?.purchaseCostUsd),
+    sellingPriceUsd: s(p?.sellingPriceUsd),
     minStockLevel: s(p?.minStockLevel),
     barcode: s(p?.barcode),
     warrantyMonths: s(p?.warrantyMonths),
@@ -89,6 +98,22 @@ const num = (n: number | string, text: ReactNode) => (
     {text}
   </>
 );
+
+/** The USD rate last used in this browser, offered for the next product. */
+const LAST_RATE_KEY = "sb:last-usd-rate";
+const lastRate = () => {
+  try {
+    return localStorage.getItem(LAST_RATE_KEY) ?? "";
+  } catch {
+    return "";
+  }
+};
+
+/** BDT value of a USD amount as the server will calculate it; null while the inputs aren't complete. */
+function bdtPreview(usd: string, rate: string): string | null {
+  if (!usd.trim() || !rate.trim() || rules.money(usd) || rules.rate(rate, { positive: true })) return null;
+  return usdToBdt(usd.trim().replace(/,/g, ""), rate.trim().replace(/,/g, ""));
+}
 
 type CodeState = { state: "idle" | "checking" | "available" | "taken" | "invalid" };
 
@@ -155,6 +180,7 @@ export function ProductForm({ caps, product, initialCatalogId }: Props) {
   const router = useRouter();
   const editing = !!product;
   const [v, setV] = useState<Values>(() => initialValues(product, initialCatalogId));
+  const [currency, setCurrency] = useState<PriceCurrency>(product?.priceCurrency ?? "BDT");
   const [trackSerial, setTrackSerial] = useState(product?.trackSerial ?? false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -237,6 +263,9 @@ export function ProductForm({ caps, product, initialCatalogId }: Props) {
   // Browser-side checks (same rules as CreateProductSchema / UpdateProductSchema); every problem is shown at once.
   const codeValue = v.code.trim();
   const factorBlank = !v.purchaseUnitFactor.trim();
+  const usd = currency === "USD";
+  /** The purchase cost in BDT as typed or converted: what an opening stock row without a unit cost uses. */
+  const purchaseCostBdt = usd ? (bdtPreview(v.purchaseCostUsd, v.usdRate) ?? "") : v.purchaseCost;
   const problems = collect(
     ["name", rules.required(v.name, "the item name") ?? rules.maxLength(v.name, 200)],
     [
@@ -249,8 +278,16 @@ export function ProductForm({ caps, product, initialCatalogId }: Props) {
     // Brand, category and unit are optional: left empty they become "Other", "Other" and "pcs".
     ["model", rules.required(v.model, "the model number") ?? rules.maxLength(v.model, 100)],
     // Prices are optional: left empty they are saved as 0.00.
-    ["purchaseCost", caps.seeCost ? rules.money(v.purchaseCost) : undefined],
-    ["sellingPrice", rules.money(v.sellingPrice)],
+    ...(usd
+      ? ([
+          ["usdRate", rules.required(v.usdRate, "the exchange rate (BDT per 1 USD)") ?? rules.rate(v.usdRate, { positive: true })],
+          ["purchaseCostUsd", caps.seeCost ? rules.money(v.purchaseCostUsd) : undefined],
+          ["sellingPriceUsd", rules.money(v.sellingPriceUsd)],
+        ] as [string, string | undefined][])
+      : ([
+          ["purchaseCost", caps.seeCost ? rules.money(v.purchaseCost) : undefined],
+          ["sellingPrice", rules.money(v.sellingPrice)],
+        ] as [string, string | undefined][])),
     ["minStockLevel", rules.qty(v.minStockLevel)],
     ["barcode", rules.maxLength(v.barcode, 64) ?? (v.barcode.trim() && !BARCODE.test(v.barcode.trim()) ? "Use letters, digits and symbols only, without spaces." : undefined)],
     ["warrantyMonths", rules.integer(v.warrantyMonths, { min: 0, max: 600 })],
@@ -268,7 +305,7 @@ export function ProductForm({ caps, product, initialCatalogId }: Props) {
       v.purchaseUnitId && factorBlank ? "Enter how many base units are in one purchase unit." : (rules.qty(v.purchaseUnitFactor, { positive: true })),
     ],
     ["specifications", rules.maxLength(v.specifications, 5000)],
-    ...openingProblems(openingRows, opening, trackSerial, v.purchaseCost),
+    ...openingProblems(openingRows, opening, trackSerial, purchaseCostBdt),
   );
   const shownErrors: Record<string, string | undefined> = { ...errors, ...(attempt ? problems : {}) };
   const OPENING_FIELD = { qty: "quantity", cost: "unit cost", serials: "serial numbers" } as const;
@@ -309,9 +346,20 @@ export function ProductForm({ caps, product, initialCatalogId }: Props) {
     }
     setErrors({});
 
-    const { code: _code, purchaseCost, status, ...fields } = v;
+    const { code: _code, purchaseCost, sellingPrice, usdRate, purchaseCostUsd, sellingPriceUsd, status, ...fields } = v;
+    // Only the chosen currency's amounts are sent; for USD the server calculates the BDT prices.
+    const prices = usd
+      ? { priceCurrency: currency, usdRate, sellingPriceUsd, ...(caps.seeCost ? { purchaseCostUsd } : {}) }
+      : { priceCurrency: currency, sellingPrice, ...(caps.seeCost ? { purchaseCost } : {}) };
+    if (usd) {
+      try {
+        localStorage.setItem(LAST_RATE_KEY, usdRate.trim());
+      } catch {
+        // Storage blocked: the rate is simply not offered next time.
+      }
+    }
     // Status changes go through Discontinue / Reactivate once the product exists.
-    const body = { ...fields, trackSerial, ...(editing ? {} : { status }), ...(caps.seeCost ? { purchaseCost } : {}) };
+    const body = { ...fields, ...prices, trackSerial, ...(editing ? {} : { status }) };
     setSaving(true);
     try {
       if (editing) {
@@ -346,7 +394,7 @@ export function ProductForm({ caps, product, initialCatalogId }: Props) {
                 type: "OPENING",
                 warehouseId: w.id,
                 notes: "Opening stock entered with the new product.",
-                lines: [{ productId: created.id, qty: row.qty.trim(), unitPrice: (row.cost.trim() || v.purchaseCost).trim(), ...(trackSerial ? { serials: serialList(row.serials) } : {}) }],
+                lines: [{ productId: created.id, qty: row.qty.trim(), unitPrice: (row.cost.trim() || purchaseCostBdt).trim(), ...(trackSerial ? { serials: serialList(row.serials) } : {}) }],
               },
             })
           ).data;
@@ -494,13 +542,58 @@ export function ProductForm({ caps, product, initialCatalogId }: Props) {
           </span>
           Price
         </h2>
-        <p className={styles.sectionHelp}>Amounts in BDT. Optional: left empty, a price is saved as 0.00.</p>
-        <div className={styles.grid}>
-          {caps.seeCost ? (
-            <TextField label="Purchase cost (BDT)" kind="money" value={v.purchaseCost} onChange={set("purchaseCost")} error={shownErrors.purchaseCost} placeholder="0.00" />
-          ) : null}
-          <TextField label="Selling price (BDT)" kind="money" value={v.sellingPrice} onChange={set("sellingPrice")} error={shownErrors.sellingPrice} placeholder="0.00" />
+        <p className={styles.sectionHelp}>
+          {usd ? "Amounts in USD, converted to BDT with the rate you enter (stock, sales and reports are in BDT)." : "Amounts in BDT."} Optional: left empty, a price is saved as 0.00.
+        </p>
+        <div className={styles.currency} role="radiogroup" aria-label="Price currency">
+          {PRICE_CURRENCIES.map((c) => (
+            <button
+              key={c}
+              type="button"
+              role="radio"
+              aria-checked={currency === c}
+              className={`${styles.currencyOption} ${currency === c ? styles.currencySelected : ""}`}
+              onClick={() => {
+                setCurrency(c);
+                if (c === "USD" && !v.usdRate.trim()) setV((prev) => ({ ...prev, usdRate: lastRate() }));
+              }}
+            >
+              {c === "BDT" ? "৳ BDT" : "$ USD"}
+            </button>
+          ))}
         </div>
+        {usd ? (
+          <div className={styles.grid}>
+            {caps.seeCost ? (
+              <TextField
+                label="Purchase cost (USD)"
+                kind="money"
+                value={v.purchaseCostUsd}
+                onChange={set("purchaseCostUsd")}
+                error={shownErrors.purchaseCostUsd}
+                placeholder="0.00"
+                helper={`≈ ${formatMoney(bdtPreview(v.purchaseCostUsd, v.usdRate) ?? "0")}`}
+              />
+            ) : null}
+            <TextField
+              label="Selling price (USD)"
+              kind="money"
+              value={v.sellingPriceUsd}
+              onChange={set("sellingPriceUsd")}
+              error={shownErrors.sellingPriceUsd}
+              placeholder="0.00"
+              helper={`≈ ${formatMoney(bdtPreview(v.sellingPriceUsd, v.usdRate) ?? "0")}`}
+            />
+            <TextField label="Exchange rate (BDT per 1 USD) *" kind="rate" value={v.usdRate} onChange={set("usdRate")} error={shownErrors.usdRate} placeholder="e.g. 122.50" />
+          </div>
+        ) : (
+          <div className={styles.grid}>
+            {caps.seeCost ? (
+              <TextField label="Purchase cost (BDT)" kind="money" value={v.purchaseCost} onChange={set("purchaseCost")} error={shownErrors.purchaseCost} placeholder="0.00" />
+            ) : null}
+            <TextField label="Selling price (BDT)" kind="money" value={v.sellingPrice} onChange={set("sellingPrice")} error={shownErrors.sellingPrice} placeholder="0.00" />
+          </div>
+        )}
         <p className={styles.note}>Cost can later update automatically from purchases (average cost).</p>
       </section>
 
@@ -614,7 +707,7 @@ export function ProductForm({ caps, product, initialCatalogId }: Props) {
                       error={err("qty")}
                       helper={units.find((u) => u.id === v.unitId)?.code ?? "pcs"}
                     />
-                    <TextField label={`${w.name}: unit cost (BDT)`} kind="rate" value={row.cost} onChange={setOpeningField(w.id, "cost")} error={err("cost")} placeholder={v.purchaseCost || "0.00"} />
+                    <TextField label={`${w.name}: unit cost (BDT)`} kind="rate" value={row.cost} onChange={setOpeningField(w.id, "cost")} error={err("cost")} placeholder={purchaseCostBdt || "0.00"} />
                     {trackSerial && row.qty.trim() ? (
                       <TextAreaField
                         label={`${w.name}: serial numbers *`}

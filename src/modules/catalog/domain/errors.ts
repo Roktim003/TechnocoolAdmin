@@ -1,4 +1,4 @@
-import { BusinessRuleError, ConflictError } from "@/shared/errors/app-error";
+import { BusinessRuleError, ConflictError, ValidationError } from "@/shared/errors/app-error";
 
 export const CatalogErrors = {
   codeTaken: (code: string) => new ConflictError(`Code '${code}' is already used by another product.`, [{ path: "code", message: "This code is already in use." }]),
@@ -13,6 +13,12 @@ export const CatalogErrors = {
   unknownUnit: () => new BusinessRuleError("The selected unit does not exist.", "UNKNOWN_UNIT"),
   /** A default (brand / category "Other", unit "pcs") is missing or inactive: the seed creates them. */
   defaultMissing: (what: string) => new BusinessRuleError(`Choose a ${what}: the default ${what} is missing or inactive.`, "DEFAULT_REFERENCE_MISSING", { path: what === "brand" ? "catalogId" : what === "category" ? "categoryId" : "unitId" }),
+  usdRateRequired: () => new ValidationError("Enter the exchange rate (BDT per 1 USD).", [{ path: "usdRate", message: "Enter the exchange rate (BDT per 1 USD)." }]),
+  priceCurrencyMismatch: (path: string, currency: "BDT" | "USD") => {
+    const message = currency === "USD" ? "This product is priced in USD: send the USD amounts and usdRate, or priceCurrency BDT." : "USD amounts and usdRate need priceCurrency USD.";
+    return new ValidationError(message, [{ path, message }]);
+  },
+  priceTooLarge: (path: string) => new ValidationError("The price in BDT is too large.", [{ path, message: "Too large once converted to BDT." }]),
   codeNotGenerated: () => new BusinessRuleError("Could not make a free code from the model number. Enter a code.", "CODE_NOT_GENERATED", { path: "code" }),
   unknownSupplier: () => new BusinessRuleError("The selected default supplier does not exist.", "UNKNOWN_SUPPLIER"),
   inactiveSupplier: (name: string) => new BusinessRuleError(`Supplier '${name}' is inactive.`, "INACTIVE_SUPPLIER"),

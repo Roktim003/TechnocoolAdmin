@@ -8,6 +8,7 @@ import { Checkbox, SelectField, TextAreaField, TextField } from "@/components/ui
 import { Notification } from "@/components/ui/Notification";
 import { api, ApiError, errorMessage } from "@/lib/api-client";
 import { sanitize } from "@/lib/validation";
+import { canPostDirectly } from "@/modules/inventory/domain/rules";
 import { formatMoney } from "@/shared/time/format";
 import type { ReceivableDto, ReceivableSummaryDto } from "../../purchases/_components/types";
 import { ProductPicker } from "./ProductPicker";
@@ -150,6 +151,8 @@ interface Props {
   initialPoId?: string;
   /** Query-param prefill (e.g. "Issue material" on a project: ?type=ISSUE_TO_PROJECT&project=…&warehouse=…). */
   prefill?: { type?: EntryType; projectId?: string; warehouseId?: string };
+  /** Inventory setting: when on, only users with FULL inventory access post directly. */
+  entriesNeedApproval?: boolean;
 }
 
 /** GET projects/options: just what this form needs. */
@@ -161,7 +164,7 @@ interface ProjectOption {
   defaultWarehouse: { id: string; code: string; name: string } | null;
 }
 
-export function EntryForm({ caps, warehouses, entry, defaultVat, requiredDocs, initialPoId, prefill }: Props) {
+export function EntryForm({ caps, warehouses, entry, defaultVat, requiredDocs, initialPoId, prefill, entriesNeedApproval = true }: Props) {
   const router = useRouter();
   const myWarehouses = warehouses.filter((w) => caps.warehouseIds.includes(w.id) && w.isActive);
   const initial = useMemo(() => (entry ? fromEntry(entry) : null), [entry]);
@@ -530,7 +533,10 @@ export function EntryForm({ caps, warehouses, entry, defaultVat, requiredDocs, i
   // The server matches by PO line, else by product.
   const poLine = (l: Line) => (po ? po.lines.find((x) => (l.poLineId ? x.purchaseOrderLineId === l.poLineId : x.product.id === l.product?.id)) : undefined);
   const postLabel = calc?.postingMode === "DISPATCHED_IMMEDIATELY" ? "Dispatch" : "Post";
-  const canPostDirect = caps.canFull && calc?.postingMode !== "PENDING_VERIFICATION";
+  // The server decides (postingMode of the preview); before the first preview, the setting gives the likely answer.
+  const canPostDirect = calc
+    ? calc.postingMode !== "PENDING_VERIFICATION"
+    : canPostDirectly({ full: caps.canFull, canCreate: caps.canCreate, canSeeCost: caps.seeCost }, type, { entriesNeedApproval, adminWriteOffNeedsApproval: false }, !!po);
   // GRN (Imported): checklist from what is on screen; the required set comes from the server.
   const required = calc?.documentsChecklist?.filter((c) => c.required).map((c) => c.docType) ?? requiredDocs ?? DEFAULT_REQUIRED;
   const docsMissing = type === "GRN_IMPORT" ? missingRequired(localChecklist(shipment, importFiles, required)) : [];
@@ -1167,7 +1173,7 @@ export function EntryForm({ caps, warehouses, entry, defaultVat, requiredDocs, i
           </Button>
           {canPostDirect ? (
             <>
-              {type !== "OPENING" ? (
+              {type !== "OPENING" && entriesNeedApproval ? (
                 <Button kind="secondary" onClick={() => save("submit")} disabled={!!saving || blocking}>
                   {saving === "submit" ? "Submitting…" : "Submit for verification"}
                 </Button>

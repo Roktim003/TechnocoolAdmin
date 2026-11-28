@@ -27,6 +27,7 @@ export async function product(token: string, overrides: Record<string, unknown> 
     body: {
       code: `INV-${pn}-${Date.now().toString(36).toUpperCase()}`.slice(0, 31),
       name: `Inventory test item ${pn}`,
+      model: `INV-MODEL-${pn}`,
       catalogId: await catalogId("LG"),
       categoryId: await categoryId("Split AC"),
       unitId: await unitId("pcs"),

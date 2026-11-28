@@ -5,7 +5,7 @@ import { BusinessRuleError } from "@/shared/errors/app-error";
 import { d, money, ZERO, type Dec } from "../domain/decimal";
 import { InventoryErrors } from "../domain/errors";
 import { fiscalYear, formatDocNumber, todayInDhaka } from "../domain/numbering";
-import { normalizeSerial } from "../domain/rules";
+import { normalizeSerial, canReviewCount } from "../domain/rules";
 import type { Condition } from "../domain/types";
 import { draftRef, type StockPostingService } from "./posting.service";
 import { noEvents, type InventoryActor, type InventoryEvents, type InventoryStore, type InventoryUnitOfWork, type WarehouseRef } from "./ports";
@@ -141,9 +141,24 @@ export class CountService {
     if (!actor.warehouseIds.includes(c.warehouse.id)) throw InventoryErrors.outOfScope(c.warehouse.name);
   }
 
-  /** Approvers in the count's warehouse see system quantities even in blind counts. */
-  canSeeSystem(actor: InventoryActor, c: CountRecord): boolean {
-    return !c.blindCount || ["APPROVED", "CANCELLED"].includes(c.status) || (hasLevel(actor.level, "APPROVE") && actor.warehouseIds.includes(c.warehouse.id));
+  /** The inventory setting "Stock counts need approval". */
+  async needsApproval(store: InventoryStore = this.store): Promise<boolean> {
+    return (await store.settings()).countsNeedApproval;
+  }
+
+  /** May the actor review this submitted count (approve / request a recount)? */
+  canReview(actor: InventoryActor, c: CountRecord, needsApproval: boolean): boolean {
+    return actor.warehouseIds.includes(c.warehouse.id) && canReviewCount({ canCreate: hasLevel(actor.level, "CREATE"), canApprove: hasLevel(actor.level, "APPROVE") }, needsApproval, c.submittedBy?.id === actor.actorId);
+  }
+
+  /**
+   * Approvers in the count's warehouse see system quantities even in blind counts; so does
+   * whoever reviews a submitted count when no separate approval is needed.
+   */
+  canSeeSystem(actor: InventoryActor, c: CountRecord, needsApproval: boolean): boolean {
+    if (!c.blindCount || ["APPROVED", "CANCELLED"].includes(c.status)) return true;
+    if (hasLevel(actor.level, "APPROVE") && actor.warehouseIds.includes(c.warehouse.id)) return true;
+    return c.status === "SUBMITTED" && this.canReview(actor, c, needsApproval);
   }
 
   list(actor: InventoryActor, q: ListQuery<CountFilters>) {
@@ -287,6 +302,7 @@ export class CountService {
   }
 
   async submit(actor: InventoryActor, id: string, opts: { markUncountedAsZero?: boolean } = {}): Promise<CountRecord> {
+    let needsApproval = true;
     await this.d.uow.transaction(async (store) => {
       const c = await store.counts.lock(id);
       if (!c) throw new NotFoundError("Stock count");
@@ -300,18 +316,21 @@ export class CountService {
         await store.counts.updateLine(l.id, { countedQty: "0.000", notCounted: true, countedById: actor.actorId, countedAt: new Date() });
         if (l.product.trackSerial) await store.counts.setLineSerials(l.id, await this.serialResults(store, c, l, []));
       }
+      needsApproval = await this.needsApproval(store);
       await store.counts.update(id, { status: "SUBMITTED", submittedAt: new Date(), submittedById: actor.actorId });
       await store.audit.record(actor, { action: "stock_count.submit", entityType: "StockCount", entityId: id, before: { status: "COUNTING" }, after: { status: "SUBMITTED", markedZero: open.length } });
     });
     const c = (await this.store.counts.get(id))!;
-    await this.events.count("submitted", this.eventInfo(c), { actorId: actor.actorId });
+    // Approvers are only told when someone else has to approve it.
+    if (needsApproval) await this.events.count("submitted", this.eventInfo(c), { actorId: actor.actorId });
     return c;
   }
 
-  private assertApprover(actor: InventoryActor, c: CountRecord) {
+  private assertApprover(actor: InventoryActor, c: CountRecord, needsApproval: boolean) {
     this.inScope(actor, c);
-    if (!hasLevel(actor.level, "APPROVE")) throw new ForbiddenError("Approving a stock count requires APPROVE access to inventory.");
-    if (c.submittedBy?.id === actor.actorId) throw countErrors.selfApproval();
+    if (this.canReview(actor, c, needsApproval)) return;
+    if (needsApproval && hasLevel(actor.level, "APPROVE")) throw countErrors.selfApproval();
+    throw new ForbiddenError(needsApproval ? "Approving a stock count requires APPROVE access to inventory." : "Posting a stock count requires CREATE access to inventory.");
   }
 
   async requestRecount(actor: InventoryActor, id: string, lineIds: string[]): Promise<CountRecord> {
@@ -320,7 +339,7 @@ export class CountService {
       const c = await store.counts.lock(id);
       if (!c) throw new NotFoundError("Stock count");
       if (c.status !== "SUBMITTED") throw countErrors.wrongStatus("request a recount of", c.status);
-      this.assertApprover(actor, c);
+      this.assertApprover(actor, c, await this.needsApproval(store));
       const ids = [...new Set(lineIds)];
       const unknown = ids.filter((x) => !c.lines.some((l) => l.id === x));
       if (unknown.length || !ids.length) throw new ValidationError("Choose lines of this count to recount.", [{ path: "lineIds", message: "Choose at least one line of this count." }]);
@@ -344,7 +363,7 @@ export class CountService {
       const c = await store.counts.lock(id);
       if (!c) throw new NotFoundError("Stock count");
       if (c.status !== "SUBMITTED") throw countErrors.wrongStatus("approve", c.status);
-      this.assertApprover(actor, c);
+      this.assertApprover(actor, c, await this.needsApproval(store));
 
       const lines: { productId: string; qty: string; condition: Condition; adjustDirection: "GAIN" | "LOSS"; serials: string[] }[] = [];
       for (const l of c.lines) {
@@ -430,7 +449,7 @@ export class CountService {
   /** Variance summary; values (at current average cost) only for roles with seeCost. */
   async variance(actor: InventoryActor, id: string) {
     const c = await this.get(actor, id);
-    const visible = this.canSeeSystem(actor, c);
+    const visible = this.canSeeSystem(actor, c, await this.needsApproval());
     const costs = actor.canSeeCost ? await this.store.counts.avgCosts([...new Set(c.lines.map((l) => l.product.id))]) : new Map<string, string>();
     let gainQty = ZERO;
     let lossQty = ZERO;

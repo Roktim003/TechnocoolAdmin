@@ -252,6 +252,8 @@ export function prismaInventoryStore(db: Db): InventoryStore {
       return {
         defaultSalesVatPercent: s.defaultSalesVatPercent.toFixed(2),
         adminWriteOffNeedsApproval: s.adminWriteOffNeedsApproval,
+        entriesNeedApproval: s.entriesNeedApproval,
+        countsNeedApproval: s.countsNeedApproval,
         allowAdminBelowCostSale: s.allowAdminBelowCostSale,
         fiscalYearStartMonth: s.fiscalYearStartMonth,
         importDocsRequiredToPost: s.importDocsRequiredToPost.filter((t): t is Exclude<typeof t, "OTHER"> => t !== "OTHER"),

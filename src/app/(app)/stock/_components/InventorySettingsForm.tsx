@@ -13,6 +13,8 @@ import styles from "./stock.module.css";
 export interface SettingsDto {
   defaultSalesVatPercent: string;
   adminWriteOffNeedsApproval: boolean;
+  entriesNeedApproval: boolean;
+  countsNeedApproval: boolean;
   allowAdminBelowCostSale: boolean;
   fiscalYearStartMonth: number;
   importDocsRequiredToPost: ImportDocType[];
@@ -47,6 +49,8 @@ export function InventorySettingsForm({ initial }: { initial: SettingsDto }) {
         body: {
           defaultSalesVatPercent: s.defaultSalesVatPercent.trim(),
           adminWriteOffNeedsApproval: s.adminWriteOffNeedsApproval,
+          entriesNeedApproval: s.entriesNeedApproval,
+          countsNeedApproval: s.countsNeedApproval,
           allowAdminBelowCostSale: s.allowAdminBelowCostSale,
           importDocsRequiredToPost: s.importDocsRequiredToPost,
         },
@@ -90,12 +94,26 @@ export function InventorySettingsForm({ initial }: { initial: SettingsDto }) {
         <h2 className={styles.sectionTitle} style={{ marginBottom: "var(--space-5)" }}>
           Verification
         </h2>
+        <div className={styles.stack}>
         <Toggle
-          label="Admin write-offs need verification"
-          description="When on, even an Admin's damage/loss write-off goes to Pending verification and another approver must approve it."
+          label="Stock entries need approval"
+          description="Off: everyone who can create stock in / out entries posts them straight away. On: only Admins post directly; the others submit and an approver must approve. Purchase receipts (GRN) by users who can't see costs always go to an approver, except local GRNs against a PO."
+          checked={s.entriesNeedApproval}
+          onChange={(v) => setS({ ...s, entriesNeedApproval: v })}
+        />
+        <Toggle
+          label="Stock counts need approval"
+          description="Off: whoever finishes a count reviews the differences and posts the adjustment. On: another user with approval rights must review and approve it."
+          checked={s.countsNeedApproval}
+          onChange={(v) => setS({ ...s, countsNeedApproval: v })}
+        />
+        <Toggle
+          label="Write-offs need verification"
+          description="When on, every damage/loss write-off, including an Admin's, goes to Pending verification and another approver must approve it."
           checked={s.adminWriteOffNeedsApproval}
           onChange={(v) => setS({ ...s, adminWriteOffNeedsApproval: v })}
         />
+        </div>
       </section>
       <section className={styles.section}>
         <h2 className={styles.sectionTitle} style={{ marginBottom: "var(--space-2)" }}>

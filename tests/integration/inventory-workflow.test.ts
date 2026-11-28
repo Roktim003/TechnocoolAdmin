@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import * as entryRoute from "@/app/api/v1/stock-entries/[id]/route";
 import * as submitRoute from "@/app/api/v1/stock-entries/[id]/submit/route";
+import * as postRoute from "@/app/api/v1/stock-entries/[id]/post/route";
 import * as cancelRoute from "@/app/api/v1/stock-entries/[id]/cancel/route";
 import * as settingsRoute from "@/app/api/v1/inventory-settings/route";
 import * as serialsRoute from "@/app/api/v1/serials/route";
@@ -29,13 +30,35 @@ const issue = (qty: number | string, productId: string, extra: Record<string, un
 const getEntry = (t: string, id: string) => call(entryRoute.GET, "GET", `/stock-entries/${id}`, { token: t, params: { id } });
 
 describe("approval workflow", () => {
+  it("with approval off (the default) a Store Manager posts directly, except GRNs whose cost they can't see", async () => {
+    const p = await product(token);
+    await grn(token, A, [{ productId: p.id, qty: 5, unitPrice: "100" }]);
+    const store = await userToken(token, "Store Manager", ["A"]);
+    const posted = await createEntry(store.token, { ...issue(2, p.id), projectId: await project() });
+    expect(posted.status).toBe(201);
+    expect(posted.body.data.status).toBe("POSTED");
+    expect(await balance(p.id, "A")).toEqual({ onHand: "3.000", reserved: "0.000" });
+
+    const ownGrn = { type: "GRN_LOCAL", warehouseId: A, supplierId: await supplier(), lines: [{ productId: p.id, qty: 1 }] };
+    expect((await createEntry(store.token, ownGrn)).status).toBe(403);
+    expect((await createEntry(store.token, { ...ownGrn, action: "submit" })).body.data.status).toBe("PENDING");
+
+    // A saved draft: posted by its creator, not by another Store Manager.
+    const draft = (await createEntry(store.token, { ...issue(1, p.id), projectId: await project(), action: "draft" })).body.data;
+    expect(draft.actions).toMatchObject({ post: true, submit: false });
+    const other = await userToken(token, "Store Manager", ["A"]);
+    expect((await action(postRoute, draft.id, other.token)).status).toBe(403);
+    expect((await action(postRoute, draft.id, store.token)).body.data.status).toBe("POSTED");
+  });
+
   it("a Store Manager's entry goes PENDING, reserves stock, and posts on approval; Admin posts directly", async () => {
     const p = await product(token);
     await grn(token, A, [{ productId: p.id, qty: 5, unitPrice: "100" }]);
     const store = await userToken(token, "Store Manager", ["A"]);
     const mgr = await userToken(token, "Manager", ["A"]);
 
-    // Store Manager can't post directly.
+    // With "entries need approval" on, a Store Manager can't post directly.
+    expect((await call(settingsRoute.PATCH, "PATCH", "/inventory-settings", { token, body: { entriesNeedApproval: true } })).body.data.entriesNeedApproval).toBe(true);
     expect((await createEntry(store.token, { ...issue(1, p.id), projectId: await project() })).status).toBe(403);
 
     const res = await createEntry(store.token, { ...issue(3, p.id), action: "submit", projectId: await project() });
@@ -129,8 +152,7 @@ describe("approval workflow", () => {
 
     const body = { type: "DAMAGE_WRITE_OFF", warehouseId: A, reason: "Broken", lines: [{ productId: p.id, qty: 1 }] };
     const direct = await createEntry(token, body);
-    expect(direct.status).toBe(422);
-    expect(direct.body.error.details[0].code).toBe("APPROVAL_REQUIRED");
+    expect(direct.status).toBe(403);
     const pending = (await createEntry(token, { ...body, action: "submit" })).body.data;
     expect(pending.status).toBe("PENDING");
     const mgr = await userToken(token, "Manager", ["A"]);

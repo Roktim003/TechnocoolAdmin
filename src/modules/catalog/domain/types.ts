@@ -1,4 +1,5 @@
 /** Catalog domain types. Money and quantities are decimal strings (never floats). */
+import type { PriceCurrency } from "./pricing";
 
 export type ProductStatus = "ACTIVE" | "DISCONTINUED";
 export type ProductSource = "IMPORTED" | "LOCAL";
@@ -53,8 +54,15 @@ export interface ProductFields {
   model: string | null;
   categoryId: string;
   unitId: string;
+  /** BDT, always (for USD products: the USD amount × usdRate). */
   purchaseCost: string;
   sellingPrice: string;
+  /** Currency the prices were entered in. */
+  priceCurrency: PriceCurrency;
+  /** BDT per 1 USD; null for BDT products. */
+  usdRate: string | null;
+  purchaseCostUsd: string | null;
+  sellingPriceUsd: string | null;
   purchaseUnitId: string | null;
   purchaseUnitFactor: string | null;
   minStockLevel: string | null;

@@ -249,16 +249,16 @@ export function ImportDocuments(p: ImportDocumentsProps) {
   );
 }
 
-/** One pill per document: "BL · Done" (green) / "BL · Missing" (gray, red outline when required). */
+/** One pill per document: "BL · Done" (green), "BL · Missing" (gray, red outline) when required, "BL · Not added" when optional. */
 export function DocChecklist({ items, compact }: { items: DocChecklistItem[]; compact?: boolean }) {
   return (
     <ul className={styles.checklist} aria-label="Import documents checklist">
       {items.map((c) => {
-        const state = c.complete ? "done" : c.required ? `missing (${missingText(c).split(": ")[1]}), required before posting` : "missing";
+        const state = c.complete ? "done" : c.required ? `missing (${missingText(c).split(": ")[1]}), required before posting` : "not added (optional)";
         return (
           <li key={c.docType} className={!c.complete && c.required ? styles.requiredMissing : undefined} title={`${c.label}: ${state}`}>
             <Tag kind={c.complete ? "green" : "gray"}>
-              {compact ? c.docType : `${c.docType} · ${c.complete ? "Done" : "Missing"}`}
+              {compact ? c.docType : `${c.docType} · ${c.complete ? "Done" : c.required ? "Missing" : "Not added"}`}
               <span className="visually-hidden">{compact ? ` ${state}` : c.required && !c.complete ? ", required" : ""}</span>
             </Tag>
           </li>

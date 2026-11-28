@@ -361,6 +361,11 @@
   color: var(--text-3);
 }
 
+/* Inside the shell's content area. */
+.refreshingInline {
+  min-height: 50vh;
+}
+
 /* ── Menu button + drawer backdrop (only used below 900px) ── */
 .menuButton {
   display: none;

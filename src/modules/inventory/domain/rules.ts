@@ -5,6 +5,38 @@ import type { Condition, EntryStatus, EntryType, ProjectStatus } from "./types";
 export const EDITABLE: EntryStatus[] = ["DRAFT", "REJECTED"];
 export const CANCELLABLE: EntryStatus[] = ["DRAFT", "PENDING", "REJECTED"];
 
+/** Inventory settings that decide whether an entry can be posted without verification. */
+export interface PostingSettings {
+  entriesNeedApproval: boolean;
+  adminWriteOffNeedsApproval: boolean;
+}
+
+/**
+ * May this user post (or dispatch) an entry of this type directly, without verification?
+ * - With "entries need approval" on, only inventory FULL; off, everyone who can create entries.
+ * - A GRN whose cost the user can't enter (no seeCost) still goes to an approver: an imported one
+ *   needs its duties / customs rate, a local one without a PO would have no price. A local GRN
+ *   against a PO takes its prices from the PO.
+ * - Write-offs go to an approver while "write-offs need verification" is on.
+ * Opening stock (FULL only) is checked separately.
+ */
+export function canPostDirectly(user: { full: boolean; canCreate: boolean; canSeeCost: boolean }, type: EntryType, settings: PostingSettings, againstPo: boolean): boolean {
+  if (type === "DAMAGE_WRITE_OFF" && settings.adminWriteOffNeedsApproval) return false;
+  if (user.full) return true;
+  if (settings.entriesNeedApproval || !user.canCreate) return false;
+  if (!user.canSeeCost && (type === "GRN_IMPORT" || (type === "GRN_LOCAL" && !againstPo))) return false;
+  return true;
+}
+
+/**
+ * May this user review a submitted stock count (approve it, or send lines back for a recount)?
+ * With "counts need approval" on: inventory APPROVE and not the person who submitted it.
+ * Off: everyone who can count (inventory CREATE), the submitter included.
+ */
+export function canReviewCount(user: { canCreate: boolean; canApprove: boolean }, needsApproval: boolean, isSubmitter: boolean): boolean {
+  return needsApproval ? user.canApprove && !isSubmitter : user.canCreate;
+}
+
 export function assertEditable(status: EntryStatus): void {
   if (!EDITABLE.includes(status)) throw InventoryErrors.notEditable(status);
 }

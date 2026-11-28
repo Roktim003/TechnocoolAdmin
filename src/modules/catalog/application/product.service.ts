@@ -13,6 +13,7 @@ import {
   nameKey,
   normalizeCode,
 } from "../domain/rules";
+import { resolvePrices, ZERO_PRICES } from "../domain/pricing";
 import type { Product, ProductFields } from "../domain/types";
 import type { CreateProductInput, ImportProductRowInput, ProductFilters, UpdateProductInput } from "./dto";
 import type { CatalogActor, CatalogRepos, CatalogUnitOfWork } from "./ports";
@@ -31,6 +32,10 @@ export function productSnapshot(p: Product) {
     unit: p.unit.code,
     purchaseCost: p.purchaseCost,
     sellingPrice: p.sellingPrice,
+    priceCurrency: p.priceCurrency,
+    usdRate: p.usdRate,
+    purchaseCostUsd: p.purchaseCostUsd,
+    sellingPriceUsd: p.sellingPriceUsd,
     purchaseUnit: p.purchaseUnit?.code ?? null,
     purchaseUnitFactor: p.purchaseUnitFactor,
     minStockLevel: p.minStockLevel,
@@ -58,6 +63,7 @@ export function fieldsFromCreate(input: ImportProductRowInput, purchaseCost: str
     model: input.model ?? null,
     categoryId: input.categoryId,
     unitId: input.unitId,
+    ...ZERO_PRICES,
     purchaseCost,
     sellingPrice: input.sellingPrice,
     purchaseUnitId: input.purchaseUnitId ?? null,
@@ -161,18 +167,19 @@ export class ProductService {
    * purchase cost: it starts at 0 and is filled in later (by an Admin, or automatically from purchases).
    */
   async create(actor: CatalogActor, input: CreateProductInput): Promise<Product> {
-    const cost = actor.canSeeCost ? (input.purchaseCost ?? ZERO_COST) : ZERO_COST;
+    const { priceCurrency, usdRate, purchaseCostUsd, sellingPriceUsd, purchaseCost, sellingPrice, ...details } = input;
+    const prices = resolvePrices(ZERO_PRICES, { priceCurrency, usdRate, sellingPrice, sellingPriceUsd, ...(actor.canSeeCost ? { purchaseCost, purchaseCostUsd } : {}) });
     if (input.code && (await this.repos.products.codeExists(input.code))) throw CatalogErrors.codeTaken(input.code);
     const code = input.code ?? (await this.codeFromModel(input.model));
     const resolved: ImportProductRowInput = {
-      ...input,
+      ...details,
       code,
       catalogId: input.catalogId ?? (await this.defaultId("brand")),
       categoryId: input.categoryId ?? (await this.defaultId("category")),
       unitId: input.unitId ?? (await this.defaultId("unit")),
-      sellingPrice: input.sellingPrice ?? ZERO_COST,
+      sellingPrice: prices.sellingPrice,
     };
-    const fields = fieldsFromCreate(resolved, cost);
+    const fields = { ...fieldsFromCreate(resolved, prices.purchaseCost), ...prices };
 
     if (fields.barcode && (await this.repos.products.barcodeExists(fields.barcode))) throw CatalogErrors.barcodeTaken(fields.barcode);
     await assertReferences(this.repos, fields);
@@ -188,10 +195,11 @@ export class ProductService {
     const before = await this.get(id);
     assertCodeUnchanged(before.code, input.code);
 
-    const { code: _code, purchaseCost, ...rest } = input;
+    const { code: _code, priceCurrency, usdRate, purchaseCost, purchaseCostUsd, sellingPrice, sellingPriceUsd, ...rest } = input;
     const changes: Partial<ProductFields> = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
     // Roles without seeCost can't see the cost, so they can't change it either.
-    if (actor.canSeeCost && purchaseCost !== undefined) changes.purchaseCost = purchaseCost;
+    const priceInput = { priceCurrency, usdRate, sellingPrice, sellingPriceUsd, ...(actor.canSeeCost ? { purchaseCost, purchaseCostUsd } : {}) };
+    if (Object.values(priceInput).some((v) => v !== undefined)) Object.assign(changes, resolvePrices(before, priceInput));
     if (changes.defaultSupplierId) changes.defaultSupplierName = null;
 
     const next: ProductFields = { ...before, ...changes };

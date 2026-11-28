@@ -4,7 +4,7 @@ import { hasLevel } from "@/shared/rbac/levels";
 import { d, type Dec } from "../domain/decimal";
 import { InventoryErrors } from "../domain/errors";
 import { fiscalYear, formatDocNumber, todayInDhaka } from "../domain/numbering";
-import { allowsDiscontinued, assertCondition, assertEditable, assertProjectStatus, assertSerialCount, available, CANCELLABLE, normalizeSerial } from "../domain/rules";
+import { allowsDiscontinued, canPostDirectly, assertCondition, assertEditable, assertProjectStatus, assertSerialCount, available, CANCELLABLE, normalizeSerial } from "../domain/rules";
 import { ENTRY_TYPE_META, takesStock, type EntryType } from "../domain/types";
 import { documentsChecklist, importWarnings, missingRequiredDocs, missingText, type DocChecklistItem } from "../domain/import-docs";
 import type { CalculateEntryInput, CreateEntryInput, EntryFilters, EntryInput, LandedCostInput, ReceiveInput } from "./dto";
@@ -90,8 +90,8 @@ export class EntryService {
 
   async create(actor: InventoryActor, input: CreateEntryInput): Promise<EntryRecord> {
     this.assertCanCreate(actor, input.type as EntryType, input.warehouseId);
-    if (input.action === "post" && !hasLevel(actor.level, "FULL")) throw InventoryErrors.postNotAllowed();
     const settings = await this.store.settings();
+    if (input.action === "post" && !canPostDirectly(postingUser(actor), input.type as EntryType, settings, !!input.purchaseOrderId)) throw InventoryErrors.postNotAllowed();
     const write = await this.toWrite(this.store, input, settings, actor);
     if (write.type === "OPENING" && (await this.store.openingLocked(write.warehouseId))) throw InventoryErrors.openingLocked((await this.store.warehouse(write.warehouseId))?.name ?? "this warehouse");
 
@@ -317,8 +317,7 @@ export class EntryService {
     const fresh = (await store.entry(id))!;
 
     if (action === "post") {
-      if (!hasLevel(actor.level, "FULL")) throw InventoryErrors.postNotAllowed();
-      if (e.type === "DAMAGE_WRITE_OFF" && settings.adminWriteOffNeedsApproval) throw InventoryErrors.writeOffNeedsApproval();
+      if (!canPostDirectly(postingUser(actor), e.type, settings, !!e.purchaseOrder)) throw InventoryErrors.postNotAllowed();
       await this.d.posting.post(store, id, actor, { confirmBelowCost });
       const after = (await store.entry(id))!;
       await store.audit.record(actor, { action: "stock_entry.post", entityType: "StockEntry", entityId: id, before: { status: e.status }, after: { ...entrySnapshot(after), belowCostConfirmed: after.belowCostConfirmed } });
@@ -358,12 +357,14 @@ export class EntryService {
     return e;
   }
 
-  /** Posts a draft directly (inventory FULL). */
+  /** Posts a draft directly (see canPostDirectly). */
   async postDraft(actor: InventoryActor, id: string, confirmBelowCost?: boolean): Promise<EntryRecord> {
     await this.d.uow.transaction(async (store) => {
       const e = await store.lockEntry(id);
       if (!e) throw new NotFoundError("Stock entry");
       if (!["DRAFT", "REJECTED"].includes(e.status)) throw InventoryErrors.wrongStatus("post", e.status);
+      // Only inventory FULL posts someone else's draft.
+      if (e.createdBy.id !== actor.actorId && !hasLevel(actor.level, "FULL")) throw InventoryErrors.notCreator("post");
       if (!actor.warehouseIds.includes(e.warehouse.id)) throw InventoryErrors.outOfScope(e.warehouse.name);
       await this.submitOrPost(store, id, actor, "post", confirmBelowCost);
     });
@@ -546,11 +547,11 @@ export class EntryService {
 
     const fy = fiscalYear(new Date(`${write.entryDate}T00:00:00Z`), settings.fiscalYearStartMonth);
     const prefix = ENTRY_TYPE_META[type].prefix;
-    const full = hasLevel(actor.level, "FULL");
+    const direct = canPostDirectly(postingUser(actor), type, settings, !!write.purchaseOrderId);
     return {
       type,
       nextNumber: formatDocNumber(prefix, fy, await store.peekNumber(prefix, fy)),
-      postingMode: full && !(type === "DAMAGE_WRITE_OFF" && settings.adminWriteOffNeedsApproval) ? (type === "TRANSFER" ? "DISPATCHED_IMMEDIATELY" : "POSTED_IMMEDIATELY") : "PENDING_VERIFICATION",
+      postingMode: direct ? (type === "TRANSFER" ? "DISPATCHED_IMMEDIATELY" : "POSTED_IMMEDIATELY") : "PENDING_VERIFICATION",
       currency: write.currency,
       exchangeRate: write.exchangeRate,
       purchaseOrderId: write.purchaseOrderId ?? null,
@@ -594,3 +595,6 @@ export class EntryService {
     return (await this.store.entry(id))!;
   }
 }
+
+/** The parts of an actor that decide direct posting. */
+export const postingUser = (a: InventoryActor) => ({ full: hasLevel(a.level, "FULL"), canCreate: hasLevel(a.level, "CREATE"), canSeeCost: a.canSeeCost });

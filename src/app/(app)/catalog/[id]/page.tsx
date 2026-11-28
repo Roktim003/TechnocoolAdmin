@@ -4,6 +4,7 @@ import { AccessDenied } from "@/components/shell/PageStates";
 import { catalog } from "@/modules/catalog/interface/container";
 import { toProductDto } from "@/modules/catalog/interface/mappers";
 import { filterSensitiveFields } from "@/shared/rbac/sensitive-fields";
+import { NotFoundError } from "@/shared/errors/app-error";
 import { UuidSchema } from "@/shared/validation/zod";
 import { catalogAccess } from "../_lib/access";
 import { ProductDetail } from "../_components/ProductDetail";
@@ -15,7 +16,11 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   if (!caps) return <AccessDenied what="Product catalog" />;
   const { id } = await params;
   if (!UuidSchema.safeParse(id).success) notFound();
-  const product = await catalog().products.get(id).catch(() => null);
+  // Only a missing product is a 404; other errors go to the error page.
+  const product = await catalog().products.get(id).catch((err) => {
+    if (err instanceof NotFoundError) return null;
+    throw err;
+  });
   if (!product) notFound();
   const { saved, photoError, stockPosted, stockError } = await searchParams;
   const dto = filterSensitiveFields(toProductDto(product), { flags: { seeCost: caps.seeCost, seeProfit: false, seeMargin: false } });

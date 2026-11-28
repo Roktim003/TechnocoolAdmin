@@ -342,7 +342,14 @@ model Product {
   /// Sensitive (role flag seeCost). BDT.
   purchaseCost        Decimal        @db.Decimal(14, 2)
   sellingPrice        Decimal        @db.Decimal(14, 2)
-  purchaseUnitId      String?        @db.Uuid
+  /// Currency the prices were entered in (BDT or USD). purchaseCost / sellingPrice above are always BDT.
+  priceCurrency       CurrencyCode   @default(BDT)
+  /// BDT per 1 USD; only when priceCurrency = USD.
+  usdRate             Decimal?       @db.Decimal(14, 4)
+  /// Sensitive (role flag seeCost). As entered in USD; purchaseCost = this × usdRate.
+  purchaseCostUsd     Decimal?       @db.Decimal(14, 2)
+  sellingPriceUsd     Decimal?       @db.Decimal(14, 2)
+  purchaseUnitId     String?        @db.Uuid
   /// Base units per purchase unit (e.g. 1 roll = 50 m).
   purchaseUnitFactor  Decimal?       @db.Decimal(14, 3)
   minStockLevel       Decimal?       @db.Decimal(14, 3)
@@ -718,10 +725,14 @@ model InventorySettings {
   id                         Int             @id @default(1)
   defaultSalesVatPercent     Decimal         @default(15) @db.Decimal(5, 2)
   adminWriteOffNeedsApproval Boolean         @default(false)
+  /// On: only inventory FULL posts entries directly, others submit for verification. Off: everyone who can create entries posts them.
+  entriesNeedApproval        Boolean         @default(false)
+  /// On: a submitted stock count is approved by another user with inventory APPROVE. Off: whoever can count posts the adjustment.
+  countsNeedApproval         Boolean         @default(false)
   allowAdminBelowCostSale    Boolean         @default(true)
   fiscalYearStartMonth       Int             @default(7)
-  /// Import documents that need a number and at least one file before a GRN (Imported) can be posted.
-  importDocsRequiredToPost   ImportDocType[] @default([CI, BOE])
+  /// Import documents that need a number and at least one file before a GRN (Imported) can be posted. None by default.
+  importDocsRequiredToPost   ImportDocType[] @default([])
   updatedAt                  DateTime        @updatedAt
 }
 

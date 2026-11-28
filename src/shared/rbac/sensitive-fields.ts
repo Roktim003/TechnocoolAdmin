@@ -10,6 +10,7 @@ export const SENSITIVE_FIELDS: Record<SensitiveFlag, readonly string[]> = {
   seeCost: [
     "cost",
     "purchaseCost",
+    "purchaseCostUsd",
     "unitCost",
     "costPrice",
     "purchasePrice",

@@ -15,7 +15,7 @@ export type AttachmentDocType = (typeof ATTACHMENT_DOC_TYPES)[number];
 export const INCOTERMS = ["EXW", "FOB", "CFR", "CIF", "OTHER"] as const;
 export type Incoterm = (typeof INCOTERMS)[number];
 
-export const DEFAULT_REQUIRED_DOCS: ImportDocType[] = ["CI", "BOE"];
+export const DEFAULT_REQUIRED_DOCS: ImportDocType[] = [];
 
 export const IMPORT_DOC_META: Record<ImportDocType, { label: string; numberField: keyof ImportShipmentData; numberLabel: string }> = {
   BL: { label: "Bill of Lading", numberField: "blNo", numberLabel: "BL no." },

@@ -13,6 +13,7 @@ import type {
   UnitRepository,
 } from "../application/ports";
 import type { ProductFilters } from "../application/dto";
+import { DEFAULT_CATALOG_NAME, nameKey } from "../domain/rules";
 import type { Product, ProductFields } from "../domain/types";
 
 const dec = (v: string | null | undefined) => (v === null || v === undefined ? v : new Prisma.Decimal(v));
@@ -50,7 +51,8 @@ function catalogRepository(db: Db): CatalogRepository {
       await db.catalog.delete({ where: { id } });
     },
     async nextSortOrder() {
-      const max = await db.catalog.aggregate({ _max: { sortOrder: true } });
+      // The default "Other" brand stays last: new brands go after the real ones.
+      const max = await db.catalog.aggregate({ _max: { sortOrder: true }, where: { nameKey: { not: nameKey(DEFAULT_CATALOG_NAME) } } });
       return (max._max.sortOrder ?? 0) + 1;
     },
   };
@@ -119,6 +121,10 @@ function toProduct(row: ProductRow): Product {
     ...rest,
     purchaseCost: money(row.purchaseCost),
     sellingPrice: money(row.sellingPrice),
+    priceCurrency: row.priceCurrency === "USD" ? "USD" : "BDT",
+    usdRate: row.usdRate ? row.usdRate.toFixed(4) : null,
+    purchaseCostUsd: row.purchaseCostUsd ? money(row.purchaseCostUsd) : null,
+    sellingPriceUsd: row.sellingPriceUsd ? money(row.sellingPriceUsd) : null,
     purchaseUnitFactor: qty(row.purchaseUnitFactor),
     minStockLevel: qty(row.minStockLevel),
   };
@@ -129,6 +135,9 @@ function toData(f: Partial<ProductFields>) {
     ...f,
     ...(f.purchaseCost !== undefined ? { purchaseCost: dec(f.purchaseCost) } : {}),
     ...(f.sellingPrice !== undefined ? { sellingPrice: dec(f.sellingPrice) } : {}),
+    ...(f.usdRate !== undefined ? { usdRate: dec(f.usdRate) } : {}),
+    ...(f.purchaseCostUsd !== undefined ? { purchaseCostUsd: dec(f.purchaseCostUsd) } : {}),
+    ...(f.sellingPriceUsd !== undefined ? { sellingPriceUsd: dec(f.sellingPriceUsd) } : {}),
     ...(f.purchaseUnitFactor !== undefined ? { purchaseUnitFactor: dec(f.purchaseUnitFactor) } : {}),
     ...(f.minStockLevel !== undefined ? { minStockLevel: dec(f.minStockLevel) } : {}),
   } as Prisma.ProductUncheckedUpdateInput;

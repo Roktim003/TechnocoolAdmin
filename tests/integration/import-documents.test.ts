@@ -27,6 +27,8 @@ let B: string;
 beforeEach(async () => {
   await resetDatabase();
   token = await adminToken();
+  // These tests check the posting rule with CI and B/E required (the default is none).
+  await setRequired(["CI", "BOE"]);
   A = await wh("A");
   B = await wh("B");
 });

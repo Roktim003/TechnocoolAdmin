@@ -33,3 +33,11 @@ export function formatMoney(value: string | null | undefined): string {
   if (value === null || value === undefined || value === "") return "—";
   return `৳ ${bdtFormat.format(value as unknown as number)}`;
 }
+
+const usdFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** "$ 1,250.00" from a decimal string. */
+export function formatUsd(value: string | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "—";
+  return `$ ${usdFormat.format(value as unknown as number)}`;
+}

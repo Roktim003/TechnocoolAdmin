@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { catalog } from "@/modules/catalog/interface/container";
 import { toProductDto } from "@/modules/catalog/interface/mappers";
 import { filterSensitiveFields } from "@/shared/rbac/sensitive-fields";
+import { NotFoundError } from "@/shared/errors/app-error";
 import { UuidSchema } from "@/shared/validation/zod";
 import { catalogAccess } from "../../_lib/access";
 import { ProductForm } from "../../_components/ProductForm";
@@ -16,7 +17,11 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
   if (!caps?.canManage) return <AccessDenied what="editing products" />;
   const { id } = await params;
   if (!UuidSchema.safeParse(id).success) notFound();
-  const product = await catalog().products.get(id).catch(() => null);
+  // Only a missing product is a 404; other errors go to the error page.
+  const product = await catalog().products.get(id).catch((err) => {
+    if (err instanceof NotFoundError) return null;
+    throw err;
+  });
   if (!product) notFound();
   // Same sensitive-field rule as the API: no purchaseCost without seeCost.
   const dto = filterSensitiveFields(toProductDto(product), { flags: { seeCost: caps.seeCost, seeProfit: false, seeMargin: false } });

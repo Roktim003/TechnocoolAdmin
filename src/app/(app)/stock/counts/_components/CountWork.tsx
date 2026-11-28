@@ -51,6 +51,8 @@ export function CountWork({ caps, initial }: { caps: StockCaps; initial: CountDt
     void loadVariance();
   }, [loadVariance]);
 
+  const submittedText = c.approvalRequired ? "Submitted for approval." : "Count finished. Review the differences and post the adjustment.";
+
   async function act(action: "start" | "submit" | "approve" | "cancel" | "request-recount", body?: unknown, message?: string) {
     setBusy(action);
     try {
@@ -237,8 +239,8 @@ export function CountWork({ caps, initial }: { caps: StockCaps; initial: CountDt
               <span className={base.muted}>
                 {c.progress.total - c.progress.counted} line(s) not counted yet
               </span>
-              <Button onClick={() => (c.progress.counted < c.progress.total ? setConfirmSubmit(true) : act("submit", undefined, "Submitted for approval."))} disabled={!!busy || c.progress.recount > 0}>
-                {busy === "submit" ? "Submitting…" : "Submit for approval"}
+              <Button onClick={() => (c.progress.counted < c.progress.total ? setConfirmSubmit(true) : act("submit", undefined, submittedText))} disabled={!!busy || c.progress.recount > 0}>
+                {busy === "submit" ? "Submitting…" : c.approvalRequired ? "Submit for approval" : "Finish count"}
               </Button>
             </div>
           ) : null}
@@ -254,7 +256,7 @@ export function CountWork({ caps, initial }: { caps: StockCaps; initial: CountDt
           recountIds={recountIds}
           setRecountIds={setRecountIds}
           busy={busy}
-          onApprove={() => act("approve", undefined, "Approved. Differences were posted as a stock adjustment and the products are released.")}
+          onApprove={() => act("approve", undefined, `${c.approvalRequired ? "Approved" : "Posted"}. Differences were posted as a stock adjustment and the products are released.`)}
           onRecount={() => act("request-recount", { lineIds: recountIds }, "Sent back for a recount of the chosen lines.")}
         />
       ) : null}
@@ -268,7 +270,7 @@ export function CountWork({ caps, initial }: { caps: StockCaps; initial: CountDt
         onClose={() => setConfirmSubmit(false)}
         onSubmit={(e) => {
           e.preventDefault();
-          void act("submit", { markUncountedAsZero: true }, "Submitted for approval.");
+          void act("submit", { markUncountedAsZero: true }, submittedText);
         }}
       >
         <p>
@@ -598,8 +600,8 @@ function Review({
             <Button kind="secondary" onClick={onRecount} disabled={!!busy || !recountIds.length}>
               {busy === "request-recount" ? "Sending…" : "Request recount"}
             </Button>
-            <Button onClick={async () => (await confirmDialog({ title: "Approve this count?", message: "The differences are posted as one stock adjustment, stock levels change to the counted quantities and the products are released.", confirmText: "Approve & post" })) && onApprove()} disabled={!!busy || recountIds.length > 0}>
-              {busy === "approve" ? "Posting…" : "Approve & post adjustment"}
+            <Button onClick={async () => (await confirmDialog({ title: c.approvalRequired ? "Approve this count?" : "Post this count?", message: "The differences are posted as one stock adjustment, stock levels change to the counted quantities and the products are released.", confirmText: c.approvalRequired ? "Approve & post" : "Post adjustment" })) && onApprove()} disabled={!!busy || recountIds.length > 0}>
+              {busy === "approve" ? "Posting…" : c.approvalRequired ? "Approve & post adjustment" : "Post adjustment"}
             </Button>
           </span>
         </div>

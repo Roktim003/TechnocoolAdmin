@@ -24,11 +24,11 @@ beforeEach(async () => {
 describe("seed", () => {
   it("creates the brand catalogs, categories and units", async () => {
     const catalogs = await call(catalogsRoute.GET, "GET", "/catalogs", { token });
-    expect(catalogs.body.data.map((c: any) => c.name)).toEqual(["LG", "Daikin", "Dunham-Bush"]);
+    expect(catalogs.body.data.map((c: any) => c.name)).toEqual(["LG", "Daikin", "Dunham-Bush", "Other"]);
     expect(catalogs.body.data.every((c: any) => c.productCount === 0 && c.isActive)).toBe(true);
     const categories = (await call(categoriesRoute.GET, "GET", "/categories", { token })).body.data.map((c: any) => c.name);
     expect(categories.sort()).toEqual(
-      ["Split AC", "Cassette AC", "Ducted AC", "VRF / VRV", "Chiller", "Fan coil unit", "AHU", "Accessories", "Piping", "Electrical", "Controls"].sort(),
+      ["Split AC", "Cassette AC", "Ducted AC", "VRF / VRV", "Chiller", "Fan coil unit", "AHU", "Accessories", "Piping", "Electrical", "Controls", "Other"].sort(),
     );
     const units = (await call(unitsRoute.GET, "GET", "/units", { token })).body.data.map((u: any) => u.code);
     expect(units.sort()).toEqual(["box", "kg", "ltr", "m", "pcs", "roll", "set", "sheet"]);
@@ -37,7 +37,7 @@ describe("seed", () => {
   it("is idempotent and keeps changes made in the app", async () => {
     await prisma.catalog.update({ where: { id: await catalogId("LG") }, data: { description: "edited", isActive: false } });
     await seed(prisma, { adminUsername: "admin", adminPassword: TEST_ENV.ADMIN_PASSWORD!, adminName: "x", bcryptRounds: 4 });
-    expect(await prisma.catalog.count()).toBe(3);
+    expect(await prisma.catalog.count()).toBe(4);
     expect(await prisma.unit.count()).toBe(8);
     expect(await prisma.catalog.findFirstOrThrow({ where: { name: "LG" } })).toMatchObject({ description: "edited", isActive: false });
   });
@@ -118,6 +118,6 @@ describe("OpenAPI", () => {
       ]),
     );
     expect(doc.components.schemas.ProductSummary.properties.purchaseCost).toBeDefined();
-    expect(doc.components.schemas.CreateProductRequest.required).toEqual(expect.arrayContaining(["code", "name", "catalogId", "categoryId", "unitId", "sellingPrice"]));
+    expect([...doc.components.schemas.CreateProductRequest.required].sort()).toEqual(["model", "name"]);
   });
 });

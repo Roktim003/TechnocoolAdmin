@@ -331,10 +331,10 @@ export const importShipments = defineReport({
       str(p, "supplierId") ? sql`e."supplierId" = ${str(p, "supplierId")}::uuid` : null,
     ]);
     // Complete = every document in InventorySettings.importDocsRequiredToPost has a number and at least one
-    // file of its type: the posting rule (no settings row yet means the default, CI + B/E).
+    // file of its type: the posting rule (no settings row yet means the default: none required).
     const base = sql`
       WITH req AS (
-        SELECT array_remove(COALESCE((SELECT "importDocsRequiredToPost"::text[] FROM "InventorySettings" WHERE id = 1), ARRAY['CI', 'BOE']), 'OTHER') AS docs
+        SELECT array_remove(COALESCE((SELECT "importDocsRequiredToPost"::text[] FROM "InventorySettings" WHERE id = 1), ARRAY[]::text[]), 'OTHER') AS docs
       ), ents AS (
         SELECT e.id, e.number, e."entryDate", e.status, e."supplierId", e."costTotal" FROM "StockEntry" e WHERE ${entryCond}
       ), files AS (

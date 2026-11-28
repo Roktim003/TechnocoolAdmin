@@ -25,9 +25,11 @@ interface Props {
   prefill?: { type?: EntryType; projectId?: string; warehouseId?: string };
   /** ?status= and ?mine=1: initial filters of the Entries tab. */
   entryFilter?: { status?: string; mine?: boolean };
+  /** Inventory setting "Stock entries need approval". */
+  entriesNeedApproval?: boolean;
 }
 
-export function StockWorkspace({ caps, warehouses, initialTab, defaultVat, requiredDocs, initialPoId, prefill, entryFilter }: Props) {
+export function StockWorkspace({ caps, warehouses, initialTab, defaultVat, requiredDocs, initialPoId, prefill, entryFilter, entriesNeedApproval }: Props) {
   const [tab, setTab] = useState<StockTab>(initialTab);
   const [pending, setPending] = useState<number | null>(null);
   const [incoming, setIncoming] = useState<EntryDto[]>([]);
@@ -81,7 +83,7 @@ export function StockWorkspace({ caps, warehouses, initialTab, defaultVat, requi
       ) : null}
       <Tabs items={items} selected={selected} onChange={change} label="Stock" />
       <div className={styles.tabPanel}>
-        {selected === "new" ? <EntryForm caps={caps} warehouses={warehouses} defaultVat={defaultVat} requiredDocs={requiredDocs} initialPoId={initialPoId} prefill={prefill} /> : null}
+        {selected === "new" ? <EntryForm caps={caps} warehouses={warehouses} defaultVat={defaultVat} requiredDocs={requiredDocs} initialPoId={initialPoId} prefill={prefill} entriesNeedApproval={entriesNeedApproval} /> : null}
         {selected === "entries" ? <EntryList caps={caps} warehouses={warehouses} mode="all" initialStatus={entryFilter?.status} initialMine={entryFilter?.mine} /> : null}
         {selected === "pending" ? <EntryList caps={caps} warehouses={warehouses} mode="pending" onCount={onCount} /> : null}
         {selected === "levels" ? <StockLevels caps={caps} warehouses={warehouses} /> : null}

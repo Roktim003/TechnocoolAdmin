@@ -20,7 +20,8 @@ export default async function CountPage({ params }: { params: Promise<{ id: stri
   const counts = inventory().counts;
   try {
     const c = await counts.get(ctx.actor, id);
-    const dto = filterSensitiveFields(toCountDto(c, ctx.actor, counts.canSeeSystem(ctx.actor, c)), { flags: { seeCost: ctx.actor.canSeeCost, seeProfit: ctx.actor.canSeeProfit, seeMargin: false } });
+    const needsApproval = await counts.needsApproval();
+    const dto = filterSensitiveFields(toCountDto(c, ctx.actor, counts.canSeeSystem(ctx.actor, c, needsApproval), needsApproval), { flags: { seeCost: ctx.actor.canSeeCost, seeProfit: ctx.actor.canSeeProfit, seeMargin: false } });
     return <CountWork key={dto.status} caps={ctx.caps} initial={dto as unknown as CountDto} />;
   } catch (err) {
     if (err instanceof ForbiddenError) return <AccessDenied what="this warehouse's counts" />;

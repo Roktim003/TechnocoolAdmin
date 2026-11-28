@@ -275,6 +275,44 @@ a.nameCell:hover {
   border-radius: var(--r-xs);
 }
 
+/* BDT / USD switch above the price fields. */
+.currency {
+  display: inline-flex;
+  gap: 2px;
+  margin-bottom: var(--s-4);
+  padding: 2px;
+  border-radius: var(--r-sm);
+  background: var(--surface-3);
+}
+
+.currencyOption {
+  min-width: 76px;
+  height: var(--h-sm);
+  padding: 0 var(--s-3);
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.currencyOption:hover:not(.currencySelected) {
+  color: var(--text);
+}
+
+.currencyOption:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.currencySelected {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
 .note {
   margin: var(--s-4) 0 0;
   padding: 10px var(--s-3);
