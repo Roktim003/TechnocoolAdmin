@@ -64,7 +64,15 @@ Then open `https://inventory.your-domain.com/login`, sign in with `ADMIN_USERNAM
 
 ## 4. Updating
 
-Push to `main`, then **Redeploy** in Coolify (or turn on *Automatic deployment* / the GitHub webhook in the resource's settings). Migrations run automatically on every start. Data lives in Docker volumes (`pgdata`, `redisdata`, `miniodata`, `backups`), which survive redeploys.
+Push to the branch the Coolify app is set to (`main`, or e.g. `dev-v1`), then **Redeploy** in Coolify (or turn on *Automatic deployment* / the GitHub webhook in the resource's settings). Migrations run automatically on every start. Data lives in Docker volumes (`pgdata`, `redisdata`, `miniodata`, `backups`), which survive redeploys.
+
+**A push doesn't deploy by itself?** Check, in order:
+
+1. The app's **Auto Deploy** setting is on, and its branch is the one you pushed.
+2. GitHub tells Coolify about pushes. With the Coolify GitHub App, the app must be installed with access to this repository. With a deploy key, add a webhook: copy the URL and secret from the app's **Webhooks** page in Coolify into GitHub → repo **Settings → Webhooks** (content type `application/json`, push events only).
+3. The app's **Deployments** list: a failed build shows there with its log.
+
+Clicking **Redeploy** always builds the latest commit of the branch, whatever the settings above.
 
 Don't change `SERVICE_PASSWORD_POSTGRES` / `SERVICE_USER_POSTGRES` / `SERVICE_*_MINIO` after the first deploy: the database and storage were created with them. Changing a `SERVICE_PASSWORD_64_JWT*` secret signs everyone out (they log in again).
 
