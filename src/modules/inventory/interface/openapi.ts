@@ -18,7 +18,7 @@ import {
   EntryStatusSchema,
   EntryTypeSchema,
   MovementListQuerySchema,
-  ReasonSchema,
+  DeleteEntrySchema, ReasonSchema,
   ReceiveSchema,
   SerialListQuerySchema,
   UpdateCustomerSchema,
@@ -166,6 +166,7 @@ const EntryDto = registry.register(
     receivedByUser: Ref.nullable(),
     rejectionReason: z.string().nullable(),
     reversalReason: z.string().nullable(),
+    deleted: z.object({ at: z.string(), by: Ref.nullable(), reason: z.string().nullable() }).nullable().openapi({ description: "Set on a deleted entry (listed only with ?deleted=true)" }),
     submittedAt: z.string().nullable(),
     verifiedAt: z.string().nullable(),
     postedAt: z.string().nullable(),
@@ -176,7 +177,7 @@ const EntryDto = registry.register(
     createdAt: z.string(),
     updatedAt: z.string(),
     timeline: z.array(z.object({ event: z.string(), at: z.string(), by: z.string().nullable(), note: z.string().nullable().optional() })),
-    actions: z.record(z.boolean()).openapi({ description: "What the caller may do: edit, submit, post, approve, reject, cancel, reverse, receive" }),
+    actions: z.record(z.boolean()).openapi({ description: "What the caller may do: edit, submit, post, approve, reject, cancel, reverse, receive, delete (all false on a deleted entry)" }),
   }),
 );
 
@@ -203,7 +204,7 @@ const MovementDto = registry.register(
     id: z.string().uuid(),
     seq: z.string(),
     postedAt: z.string(),
-    entry: EntryRef,
+    entry: z.object({ id: z.string().uuid(), number: z.string().nullable(), type: EntryTypeSchema, deleted: z.boolean().openapi({ description: "The entry was deleted: still on the stock card so the running balance adds up" }) }),
     product: z.object({ id: z.string().uuid(), code: z.string(), name: z.string() }),
     warehouse: WarehouseRef,
     condition: z.enum(["GOOD", "DAMAGED"]),
@@ -331,6 +332,17 @@ for (const [action, summary, level, extra, req] of [
     responses: { 200: json(dataOf(EntryDto)), ...errors(400, 401, 403, 404, 409, 422) },
   });
 }
+
+path(
+  "post",
+  "/stock-entries/{id}/delete",
+  "Delete an entry",
+  `${FULL} A draft that never got a number is removed with its files. Anything else is hidden (listed only with ?deleted=true) and keeps its number: a pending entry is released first; a posted one (or a dispatched transfer) is reversed first with the rules of Reverse (422 if stock would go negative, later entries depend on it, or a transfer was received) and its reversal is hidden too. \`reason\` (3+ characters) is required for anything with a number. Reversal entries can't be deleted: delete the original. ${STOCK_WRITE}`,
+  {
+    request: { params: IdParams, headers: RequiredKey, ...body(DeleteEntrySchema) },
+    responses: { 200: json(dataOf(z.object({ mode: z.enum(["REMOVED", "HIDDEN"]), number: z.string() }))), ...errors(400, 401, 403, 404, 409, 422) },
+  },
+);
 
 path(
   "post",

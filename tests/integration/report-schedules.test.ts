@@ -82,7 +82,7 @@ afterAll(async () => {
 
 describe("create, edit and list", () => {
   it("creates a weekly schedule with its next run and an audit row", async () => {
-    const acc = await person("Accounts", "acc@example.com");
+    const acc = await person("Finance", "acc@example.com");
     const s = await schedule({ recipientUserIds: [acc.id], externalEmails: ["Boss@Example.com"], params: { status: "RUNNING" } });
     expect(s).toMatchObject({ description: "Weekly · Sunday 9:00 AM", reportTitle: "Project cost summary", externalEmails: ["boss@example.com"], isActive: true, owner: { id: adminId } });
     const next = new Date(s.nextRunAt);
@@ -150,7 +150,7 @@ describe("pause, resume and run now", () => {
   });
 
   it("run now: per-recipient files, emails with attachments, run history and downloads", async () => {
-    const acc = await person("Accounts", "acc@example.com");
+    const acc = await person("Finance", "acc@example.com");
     const accToken = acc.token;
     const s = await schedule({ recipientUserIds: [adminId, acc.id], externalEmails: ["boss@example.com"], format: "XLSX" });
     const r = await act(runNowRoute, s.id);
@@ -214,7 +214,7 @@ describe("pause, resume and run now", () => {
 
 describe("run as owner", () => {
   it("a recipient who lost access gets nothing; the run lists who was skipped", async () => {
-    const acc = await person("Accounts", "acc@example.com");
+    const acc = await person("Finance", "acc@example.com");
     const s = await schedule({ recipientUserIds: [adminId, acc.id] });
     await prisma.user.update({ where: { id: acc.id }, data: { roleId: await roleId("Store Manager") } });
     await identity().principalStore.invalidateUser(acc.id);

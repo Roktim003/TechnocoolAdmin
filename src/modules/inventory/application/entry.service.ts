@@ -18,6 +18,7 @@ import {
   type EntryEvent,
   type EntryRecord,
   type EntryWrite,
+  type FileStore,
   type InventoryActor,
   type InventoryEvents,
   type InventorySettings,
@@ -47,7 +48,8 @@ export function entrySnapshot(e: EntryRecord) {
 }
 
 export class EntryService {
-  constructor(private readonly d: { uow: InventoryUnitOfWork; posting: StockPostingService; events?: InventoryEvents }) {}
+  /** files: private storage, to remove the attachment files of a deleted draft. */
+  constructor(private readonly d: { uow: InventoryUnitOfWork; posting: StockPostingService; events?: InventoryEvents; files?: Pick<FileStore, "delete"> }) {}
 
   private get store() {
     return this.d.uow.store;
@@ -71,6 +73,7 @@ export class EntryService {
   /* ───────────────────────────── reads ───────────────────────────── */
 
   list(actor: InventoryActor, query: ListQuery<EntryFilters>) {
+    if (query.filters.deleted && !hasLevel(actor.level, "FULL")) throw InventoryErrors.fullOnly("The list of deleted entries");
     return this.store.listEntries(query, {
       warehouseIds: actor.warehouseIds,
       userId: actor.actorId,
@@ -446,6 +449,72 @@ export class EntryService {
     const original = (await this.store.entry(id))!;
     await this.emit(["reversed"], original, actor);
     return { original, reversal: (await this.store.entry(revId))! };
+  }
+
+  /**
+   * Delete (inventory FULL). A draft that never got a number is removed with its files. Every other
+   * entry is hidden (deletedAt), so document numbers stay gap-free and the stock ledger keeps its
+   * history: a pending one is released first (like cancel); a posted one, or a dispatched transfer,
+   * is reversed first with the same rules as Reverse (refused if stock would go negative, if later
+   * entries refer to it, or for a received transfer), and its reversal is hidden too. An entry that
+   * was already reversed is hidden with its reversal. A reason is required for anything numbered.
+   */
+  async remove(actor: InventoryActor, id: string, reason: string | undefined): Promise<{ mode: "REMOVED" | "HIDDEN"; number: string }> {
+    if (!hasLevel(actor.level, "FULL")) throw InventoryErrors.fullOnly("Deleting a stock entry");
+    const why = reason?.trim() ?? "";
+    let fileKeys: string[] = [];
+    let after: { emit: "reversed" | "cancelled" | null; mode: "REMOVED" | "HIDDEN"; number: string } = { emit: null, mode: "HIDDEN", number: "" };
+    await this.d.uow.transaction(async (store) => {
+      const e = await store.entry(id);
+      if (!e) throw new NotFoundError("Stock entry");
+      if (!actor.warehouseIds.includes(e.warehouse.id) && !(e.toWarehouse && actor.warehouseIds.includes(e.toWarehouse.id))) throw InventoryErrors.outOfScope(e.warehouse.name);
+      if (e.deletedAt) throw InventoryErrors.alreadyDeleted();
+      if (e.type === "REVERSAL") throw InventoryErrors.deleteTheOriginal(e.reversalOf?.number ?? null);
+      const label = e.number ?? e.draftRef;
+
+      if (!e.number && (e.status === "DRAFT" || e.status === "CANCELLED")) {
+        const files = await store.attachments("StockEntry", id);
+        fileKeys = files.flatMap((f) => [f.fileKey, ...(f.thumbnailKey ? [f.thumbnailKey] : [])]);
+        await store.removeDraft(id);
+        await store.audit.record(actor, { action: "stock_entry.delete", entityType: "StockEntry", entityId: id, before: entrySnapshot(e), after: { mode: "REMOVED", reason: why || null } });
+        after = { emit: null, mode: "REMOVED", number: label };
+        return;
+      }
+
+      if (why.length < 3) throw InventoryErrors.entryDeleteReasonRequired();
+      let reversalId: string | null = null;
+      let emit: "reversed" | "cancelled" | null = null;
+      if (e.status === "PENDING") {
+        await this.d.posting.release(store, e, actor.actorId);
+        await store.updateEntry(id, { status: "CANCELLED", cancelledAt: new Date() });
+        emit = "cancelled";
+      } else if (e.status === "DRAFT" || e.status === "REJECTED") {
+        await store.updateEntry(id, { status: "CANCELLED", cancelledAt: new Date() });
+      } else if (e.status === "REVERSED") {
+        reversalId = e.reversedBy?.id ?? null;
+      } else if (e.status !== "CANCELLED") {
+        // POSTED, a dispatched transfer, or a received one (which reverse() refuses with its own message).
+        reversalId = await this.d.posting.reverse(store, id, actor, `Deleted: ${why}`);
+        const rev = (await store.entry(reversalId))!;
+        await store.audit.record(actor, { action: "stock_entry.create", entityType: "StockEntry", entityId: reversalId, after: entrySnapshot(rev) });
+        emit = "reversed";
+      }
+      const hidden = { deletedAt: new Date(), deletedById: actor.actorId, deleteReason: why };
+      await store.updateEntry(id, hidden);
+      if (reversalId) await store.updateEntry(reversalId, hidden);
+      await store.audit.record(actor, {
+        action: "stock_entry.delete",
+        entityType: "StockEntry",
+        entityId: id,
+        before: { status: e.status, number: e.number },
+        after: { mode: "HIDDEN", reason: why, ...(reversalId ? { reversal: (await store.entry(reversalId))?.number ?? null } : {}) },
+      });
+      after = { emit, mode: "HIDDEN", number: label };
+    });
+    if (fileKeys.length) await this.d.files?.delete(fileKeys).catch(() => undefined);
+    // After the commit, as for reverse / cancel: projects, purchase orders, low stock and the dashboard follow.
+    if (after.emit) await this.emit([after.emit], (await this.store.entry(id))!, actor);
+    return { mode: after.mode, number: after.number };
   }
 
   /** Confirms a transfer at the destination (user must have the destination warehouse in scope). */

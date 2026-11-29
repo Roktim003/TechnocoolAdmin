@@ -64,6 +64,8 @@ export function assertCanAddPhotos(existing: number, adding: number): void {
   if (existing + adding > MAX_PHOTOS_PER_PRODUCT) throw CatalogErrors.photoLimit(MAX_PHOTOS_PER_PRODUCT);
 }
 
-export function assertDeletable(productCount: number, kind: "catalog" | "category"): void {
+/** `deletedCount`: hidden products still point at it, so it can't be removed either. */
+export function assertDeletable(productCount: number, kind: "catalog" | "category", deletedCount = 0): void {
   if (productCount > 0) throw kind === "catalog" ? CatalogErrors.catalogInUse(productCount) : CatalogErrors.categoryInUse(productCount);
+  if (deletedCount > 0) throw CatalogErrors.usedByDeleted(kind, deletedCount);
 }

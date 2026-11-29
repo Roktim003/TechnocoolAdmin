@@ -129,6 +129,10 @@ export interface EntryRecord extends EntryRefs {
   lines: LineRecord[];
   charges: ChargeRecord[];
   attachmentCount: number;
+  /** Deleted by a user: hidden from lists and reports (see EntryService.remove). */
+  deletedAt: Date | null;
+  deletedBy: Ref | null;
+  deleteReason: string | null;
   /** Shipment documents (GRN Imported). `billOfEntryNo` above mirrors its boeNo. */
   importShipment: ImportShipmentData | null;
   /** Attachments per import document type (BL, CO, PL, CI, BOE, OTHER). */
@@ -229,7 +233,7 @@ export interface MovementRecord extends MovementInsert {
   id: string;
   seq: string;
   postedAt: Date;
-  entry: { id: string; number: string | null; type: EntryType };
+  entry: { id: string; number: string | null; type: EntryType; deletedAt: Date | null };
   product: { id: string; code: string; name: string };
   warehouse: { id: string; code: string; name: string };
 }
@@ -322,6 +326,8 @@ export interface InventoryStore {
   createEntry(data: EntryWrite & { draftRef: string; status: EntryStatus; createdById: string; reversalOfId?: string | null; relatedEntryId?: string | null }): Promise<string>;
   replaceEntry(id: string, data: EntryWrite): Promise<void>;
   updateEntry(id: string, data: Partial<Record<string, unknown>>): Promise<void>;
+  /** Removes a draft that never got a number, with its lines, charges, documents and attachment rows. */
+  removeDraft(id: string): Promise<void>;
   updateLine(lineId: string, data: { unitCostBdt?: string; landedUnitCost?: string | null; amount?: string; costAmount?: string; unitPrice?: string; receivedQty?: string | null; originalLineId?: string | null }): Promise<void>;
   updateCharge(chargeId: string, amountBdt: string): Promise<void>;
   /** Replaces an entry's landed-cost charges (pending import GRNs). */

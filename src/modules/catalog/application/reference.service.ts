@@ -60,12 +60,12 @@ export class ReferenceService {
     });
   }
 
-  /** Blocked (422) while any product — active or discontinued — belongs to the catalog. */
+  /** Blocked (422) while any product — active, discontinued or deleted (hidden) — belongs to the catalog. */
   async deleteCatalog(actor: ActorContext, id: string): Promise<void> {
     await this.d.uow.transaction(async (r) => {
       const c = await r.catalogs.findById(id);
       if (!c) throw new NotFoundError("Catalog");
-      assertDeletable(c.productCount, "catalog");
+      assertDeletable(c.productCount, "catalog", await r.catalogs.deletedProductCount(id));
       await r.catalogs.delete(id);
       await r.audit.record(actor, { action: "catalog.delete", entityType: "Catalog", entityId: id, before: catalogSnapshot(c) });
     });
@@ -109,7 +109,7 @@ export class ReferenceService {
     await this.d.uow.transaction(async (r) => {
       const c = await r.categories.findById(id);
       if (!c) throw new NotFoundError("Category");
-      assertDeletable(c.productCount, "category");
+      assertDeletable(c.productCount, "category", await r.categories.deletedProductCount(id));
       await r.categories.delete(id);
       await r.audit.record(actor, { action: "category.delete", entityType: "Category", entityId: id, before: categorySnapshot(c) });
     });

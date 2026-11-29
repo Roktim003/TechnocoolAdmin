@@ -21,6 +21,8 @@ export interface CatalogRepository {
   create(data: { name: string; nameKey: string; description: string | null; sortOrder: number }): Promise<Catalog>;
   update(id: string, data: Partial<{ name: string; nameKey: string; description: string | null; sortOrder: number; isActive: boolean }>): Promise<Catalog>;
   delete(id: string): Promise<void>;
+  /** Deleted (hidden) products still linked to it; productCount leaves them out. */
+  deletedProductCount(id: string): Promise<number>;
   nextSortOrder(): Promise<number>;
 }
 
@@ -32,6 +34,8 @@ export interface CategoryRepository {
   create(data: { name: string; nameKey: string }): Promise<Category>;
   update(id: string, data: Partial<{ name: string; nameKey: string; isActive: boolean }>): Promise<Category>;
   delete(id: string): Promise<void>;
+  /** Deleted (hidden) products still linked to it; productCount leaves them out. */
+  deletedProductCount(id: string): Promise<number>;
 }
 
 export interface UnitRepository {
@@ -58,6 +62,12 @@ export interface ProductRepository {
   create(data: ProductFields & { code: string; status: ProductStatus; createdById: string }): Promise<Product>;
   update(id: string, data: Partial<ProductFields> & { updatedById: string }): Promise<Product>;
   setStatus(id: string, status: ProductStatus, actorId: string): Promise<Product>;
+  /** Whether any record uses the product, and what stock it still holds. */
+  usage(id: string): Promise<{ used: boolean; onHand: boolean; reserved: boolean; inTransit: boolean }>;
+  /** Removes a never-used product with its photos, cost row and empty balances; returns the photo file keys. */
+  removeUnused(id: string): Promise<{ fileKeys: string[] }>;
+  /** Hides (deletedBy set, also DISCONTINUED) or restores (null, ACTIVE) a product. */
+  setDeleted(id: string, deletedById: string | null, actorId: string): Promise<Product>;
 }
 
 export interface PhotoRepository {

@@ -24,6 +24,7 @@
  *    (see seed-reports.ts).
  */
 import bcrypt from "bcryptjs";
+import { Redis } from "ioredis";
 import { PrismaClient } from "@prisma/client";
 import { MODULE_KEYS } from "@/shared/rbac/levels";
 import { ADMIN_ROLE_NAME, SEED_ROLES, SEED_WAREHOUSES } from "@/modules/identity/domain/seed-roles";
@@ -127,6 +128,8 @@ export async function seed(
     /** Three months of sample warehouse / company overheads and overhead lines on 2 projects (demo installs only; off in tests). */
     sampleOverheads?: boolean;
     log?: (msg: string) => void;
+    /** Called with the ids of the full-access roles the seed re-applied (to clear their cached permissions). */
+    onRolesChanged?: (roleIds: string[]) => Promise<void>;
   },
 ) {
   const log = opts.log ?? (() => {});
@@ -137,6 +140,7 @@ export async function seed(
   }
   log(`warehouses: ${warehouses.map((w) => w.code).join(", ")}`);
 
+  const lockedRoleIds: string[] = [];
   for (const r of SEED_ROLES) {
     const nameKey = roleNameKey(r.name);
     const existing = await prisma.role.findUnique({ where: { nameKey } });
@@ -153,6 +157,7 @@ export async function seed(
       });
       log(`role created: ${r.name}`);
     } else if (r.isLocked) {
+      // Full-access roles always get everything, even if an older version of the app made them editable.
       await prisma.$transaction([
         prisma.role.update({ where: { id: existing.id }, data: { isLocked: true, ...r.flags } }),
         ...MODULE_KEYS.map((m) =>
@@ -163,8 +168,10 @@ export async function seed(
           }),
         ),
       ]);
+      lockedRoleIds.push(existing.id);
     }
   }
+  if (lockedRoleIds.length) await opts.onRolesChanged?.(lockedRoleIds);
 
   const adminRole = await prisma.role.findUniqueOrThrow({ where: { nameKey: roleNameKey(ADMIN_ROLE_NAME) } });
   const username = normalizeUsername(opts.adminUsername);
@@ -217,10 +224,25 @@ async function main() {
       sampleImports: process.env.SEED_SAMPLE_DATA !== "false",
       sampleOverheads: process.env.SEED_SAMPLE_DATA !== "false",
       log: (m) => console.log(`[seed] ${m}`),
+      onRolesChanged: clearCachedRoles,
     });
     console.log("[seed] done");
   } finally {
     await prisma.$disconnect();
+  }
+}
+
+/** Deletes the cached permissions of these roles (PrincipalStore keys) so the app uses the seeded ones at once. */
+async function clearCachedRoles(roleIds: string[]) {
+  if (!process.env.REDIS_URL) return;
+  const client = new Redis(process.env.REDIS_URL, { keyPrefix: process.env.REDIS_KEY_PREFIX || "sb:", lazyConnect: true, maxRetriesPerRequest: 1, enableOfflineQueue: false });
+  try {
+    await client.connect();
+    await client.del(...roleIds.map((id) => `rbac:role:${id}`));
+  } catch (err) {
+    console.warn("[seed] could not clear cached role permissions (they expire within an hour):", (err as Error).message);
+  } finally {
+    client.disconnect();
   }
 }
 

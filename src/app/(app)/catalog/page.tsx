@@ -8,10 +8,10 @@ import styles from "./_components/catalog.module.css";
 
 export const metadata: Metadata = { title: "Product catalog" };
 
-export default async function CatalogPage({ searchParams }: { searchParams: Promise<{ catalog?: string; q?: string }> }) {
+export default async function CatalogPage({ searchParams }: { searchParams: Promise<{ catalog?: string; q?: string; deleted?: string }> }) {
   const caps = await catalogAccess();
   if (!caps) return <AccessDenied what="Product catalog" />;
-  const { catalog, q } = await searchParams;
+  const { catalog, q, deleted } = await searchParams;
 
   return (
     <>
@@ -26,7 +26,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
           ) : null
         }
       />
-      <CatalogBrowser caps={caps} initialCatalogId={catalog ?? null} initialQuery={q ?? ""} />
+      <CatalogBrowser caps={caps} initialCatalogId={catalog ?? null} initialQuery={q ?? ""} removedCode={deleted ?? null} />
     </>
   );
 }

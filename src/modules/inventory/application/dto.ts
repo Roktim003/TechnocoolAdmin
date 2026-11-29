@@ -168,6 +168,8 @@ export const CalculateEntrySchema = z
 export type CalculateEntryInput = z.infer<typeof CalculateEntrySchema>;
 
 export const ReasonSchema = z.object({ reason: z.string().trim().min(3, "Give a reason (at least 3 characters).").max(500) }).strict().openapi("ReasonRequest");
+/** Deleting an entry: a reason is required for anything with a number (checked by the service). */
+export const DeleteEntrySchema = z.object({ reason: z.string().trim().max(500).optional() }).strict().openapi("DeleteStockEntryRequest");
 export const ApproveSchema = z.object({ confirmBelowCost: z.boolean().optional() }).strict().openapi("ApproveRequest");
 export const ReceiveSchema = z
   .object({
@@ -207,8 +209,14 @@ export const EntryFilterShape = {
   containerNo: emptyToUndefined(z.string().trim().max(20)).openapi({ description: "Container no. (exact, case-insensitive)" }),
   countryOfOrigin: emptyToUndefined(z.string().trim().max(100)).openapi({ description: "Country of origin on the CO or on a line (case-insensitive)" }),
 };
-export const EntryListQuerySchema = listQuerySchema({ sortFields: ["entryDate", "createdAt", "number"], defaultSort: "-createdAt", filters: EntryFilterShape });
+export const EntryListQuerySchema = listQuerySchema({
+  sortFields: ["entryDate", "createdAt", "number"],
+  defaultSort: "-createdAt",
+  filters: { ...EntryFilterShape, deleted: emptyToUndefined(booleanLike).openapi({ type: "boolean", description: "true: only deleted entries (inventory FULL). Default: deleted entries are left out." }) },
+});
 export type EntryFilters = {
+  /** Only deleted entries (inventory FULL). */
+  deleted?: boolean;
   type?: string;
   status?: string;
   warehouseId?: string;

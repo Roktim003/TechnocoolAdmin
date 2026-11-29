@@ -23,7 +23,7 @@ beforeAll(async () => {
   await resetDatabase();
   token = await adminToken();
   A = await wh("A");
-  for (const role of ["Accounts", "Manager", "Store Manager"]) tokens[role] = (await userToken(token, role)).token;
+  for (const role of ["Finance", "Manager", "Store Manager"]) tokens[role] = (await userToken(token, role)).token;
   const p = await product(token, { minStockLevel: "20" });
   productId = p.id;
   await grn(token, A, [{ productId: p.id, qty: 10, unitPrice: 1000 }]);
@@ -55,7 +55,7 @@ describe("widgets per role", () => {
   });
 
   it("Accounts: money, but no project cost vs contract (seeMargin)", async () => {
-    const d = await dashboard(tokens.Accounts);
+    const d = await dashboard(tokens.Finance);
     expect(ids(d)).toContain("stock-value");
     expect(ids(d)).not.toContain("project-cost");
     expect(ids(d)).toContain("my-approvals"); // inventory APPROVE
@@ -104,7 +104,7 @@ describe("widgets per role", () => {
     const other = await dashboard((await userToken(token, "Store Manager")).token);
     expect(widget(other, "my-drafts").value).toBe(0);
     expect(widget(other, "my-rejected").value).toBe(0);
-    for (const t of [token, tokens.Manager!, tokens.Accounts!]) expect(ids(await dashboard(t))).not.toContain("my-drafts");
+    for (const t of [token, tokens.Manager!, tokens.Finance!]) expect(ids(await dashboard(t))).not.toContain("my-drafts");
   });
 
   it("users without dashboard access get 403", async () => {

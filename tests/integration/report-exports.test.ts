@@ -127,7 +127,7 @@ describe("Excel export", () => {
   });
 
   it("Accounts: profit yes, margin and contract value no (Excel)", async () => {
-    const t = (await userToken(token, "Accounts")).token;
+    const t = (await userToken(token, "Finance")).token;
     const sales = headerRow((await workbook((await exportFile("sales", "xlsx", {}, t)).bytes)).worksheets[0]!);
     expect(sales).toContain("Profit");
     expect(sales).toContain("Margin %"); // the sale's profit %, covered by seeProfit
@@ -145,7 +145,7 @@ describe("Excel export", () => {
 
 describe("PDF export", () => {
   it("Accounts: profit yes, margin and contract value no (PDF content)", async () => {
-    const accounts = await userToken(token, "Accounts");
+    const accounts = await userToken(token, "Finance");
     const sales = await pdfHtml(accounts.id, "sales");
     expect(sales).toContain(">Profit<");
     const projects = await pdfHtml(accounts.id, "project-cost-summary");

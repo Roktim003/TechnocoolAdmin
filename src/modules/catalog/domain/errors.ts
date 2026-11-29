@@ -1,4 +1,4 @@
-import { BusinessRuleError, ConflictError, ValidationError } from "@/shared/errors/app-error";
+import { BusinessRuleError, ConflictError, ForbiddenError, ValidationError } from "@/shared/errors/app-error";
 
 export const CatalogErrors = {
   codeTaken: (code: string) => new ConflictError(`Code '${code}' is already used by another product.`, [{ path: "code", message: "This code is already in use." }]),
@@ -32,7 +32,18 @@ export const CatalogErrors = {
     new BusinessRuleError(`This catalog has ${count} product${count === 1 ? "" : "s"}. Deactivate it instead of deleting.`, "CATALOG_IN_USE"),
   categoryInUse: (count: number) =>
     new BusinessRuleError(`This category is used by ${count} product${count === 1 ? "" : "s"}. Deactivate it instead of deleting.`, "CATEGORY_IN_USE"),
+  usedByDeleted: (kind: "catalog" | "category", count: number) =>
+    new BusinessRuleError(
+      `${count} deleted product${count === 1 ? " still belongs" : "s still belong"} to this ${kind === "catalog" ? "brand" : "category"}, so it can't be removed. Deactivate it instead.`,
+      kind === "catalog" ? "CATALOG_IN_USE" : "CATEGORY_IN_USE",
+    ),
   photoLimit: (max: number) => new BusinessRuleError(`A product can have at most ${max} photos.`, "PHOTO_LIMIT"),
   alreadyDiscontinued: () => new BusinessRuleError("This product is already discontinued.", "ALREADY_DISCONTINUED"),
   alreadyActive: () => new BusinessRuleError("This product is already active.", "ALREADY_ACTIVE"),
+  productDeleted: () => new BusinessRuleError("This product is deleted. Restore it first.", "PRODUCT_DELETED"),
+  alreadyDeleted: () => new BusinessRuleError("This product is already deleted.", "ALREADY_DELETED"),
+  fullOnly: () => new ForbiddenError("Only roles with full Catalog access can delete or restore products."),
+  productNotDeleted: () => new BusinessRuleError("This product is not deleted.", "PRODUCT_NOT_DELETED"),
+  productHasStock: (what: string) =>
+    new BusinessRuleError(`This product still has ${what}. Move it out (Stock Out, Adjustment or a transfer) before deleting the product.`, "PRODUCT_HAS_STOCK"),
 };

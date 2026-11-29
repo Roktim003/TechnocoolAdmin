@@ -145,7 +145,7 @@ beforeAll(async () => {
   noOh = await customUser(token, { reports: "VIEW", projects: "VIEW", dashboard: "VIEW", inventory: "VIEW", overheads: "NONE" }, { seeCost: true, seeProfit: true, seeMargin: true });
   scopedB = await customUser(token, { reports: "VIEW", overheads: "VIEW" }, { seeCost: true }, ["B"]);
   dashB = await customUser(token, { dashboard: "VIEW", overheads: "VIEW" }, { seeCost: true }, ["B"]);
-  accounts = await userToken(token, "Accounts");
+  accounts = await userToken(token, "Finance");
   manager = await userToken(token, "Manager");
 
   // Stock and project 1.

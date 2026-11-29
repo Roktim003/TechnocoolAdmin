@@ -154,7 +154,7 @@ Slow work runs on a background worker. The request returns `202 Accepted` with a
 ### 2.10 Ids, codes and statuses
 
 - Ids are UUIDs. A malformed id in the path returns 404.
-- Product codes are unique and never change. Products are never deleted: they become `DISCONTINUED` (lists include them unless you filter `status=ACTIVE`, which product pickers should do).
+- Product codes are unique and never change (not even after a delete). Products are usually `DISCONTINUED` rather than deleted (lists include them unless you filter `status=ACTIVE`, which product pickers should do). `DELETE /products/{id}` (catalog FULL) removes a product no record uses; one that records use is hidden (`deleted` set, left out of lists) and can be restored.
 - Enums are upper-case strings (`GRN_IMPORT`, `PENDING`, `ANDROID`). The tables in each chapter and the OpenAPI spec list every value. Don't break on a value you don't know — show it as text.
 
 ## 3. Sign-in, tokens and profile
@@ -3579,7 +3579,7 @@ Content-Type: application/json
 }
 ```
 
-#### POST /products/{id}/discontinue — Discontinue a product (never deleted; can't be picked in new entries)
+#### POST /products/{id}/discontinue — Discontinue a product (can't be picked in new entries)
 
 | | |
 |---|---|
@@ -3597,7 +3597,7 @@ Content-Type: application/json
 
 **Example 1: Discontinue a product  (as Admin)**
 
-> Requires catalog FULL. No body. Products are never deleted; discontinued ones stay in history but can't be used in new entries.
+> Requires catalog FULL. No body. Discontinued products stay in history but can't be used in new entries.
 
 *Request*
 
@@ -3794,6 +3794,53 @@ Content-Type: application/json
   }
 }
 ```
+
+#### DELETE /products/{id} — Delete a product
+
+| | |
+|---|---|
+| **Auth** | Authorization: Bearer <accessToken> |
+| **Who can call** | Requires `catalog` = FULL |
+| **Idempotency-Key** | Optional (header) — recommended |
+
+A product that no record uses is removed for good, with its photos (`mode: "REMOVED"`). A product that entries, counts or purchase orders use is kept for their history but hidden (`mode: "HIDDEN"`): it is left out of `GET /products`, by-code / by-barcode give 404, it is set DISCONTINUED, and `GET /products/{id}` shows `deleted: { at, by }`. Refused (422 `PRODUCT_HAS_STOCK`) while it has stock on hand, reserved or in transit. Product codes are never reused. `GET /products?deleted=true` (catalog FULL) lists the hidden products.
+
+**Path parameters**
+
+| Name | Type | Description |
+|---|---|---|
+| `id` | string (uuid) |  |
+
+**Responses:** 200 OK · 401 Not authenticated, or token expired / revoked · 403 Forbidden (missing permission, CSRF rejected, account disabled/locked) · 404 Not found · 422 Business rule violated
+
+*Response*
+
+```http
+HTTP 200 OK
+Content-Type: application/json
+
+{
+  "data": { "mode": "HIDDEN", "code": "LG-S4-Q12JA3WF" }
+}
+```
+
+#### POST /products/{id}/restore — Restore a deleted product
+
+| | |
+|---|---|
+| **Auth** | Authorization: Bearer <accessToken> |
+| **Who can call** | Requires `catalog` = FULL |
+| **Idempotency-Key** | Optional (header) — recommended |
+
+Brings back a hidden product as ACTIVE. No body. 422 if the product is not deleted. Returns the product (same shape as `GET /products/{id}`, with `deleted: null`).
+
+**Path parameters**
+
+| Name | Type | Description |
+|---|---|---|
+| `id` | string (uuid) |  |
+
+**Responses:** 200 OK · 401 Not authenticated, or token expired / revoked · 403 Forbidden (missing permission, CSRF rejected, account disabled/locked) · 404 Not found · 422 Business rule violated
 
 #### POST /products/{id}/photos — Upload photos
 
@@ -15179,6 +15226,52 @@ Content-Type: application/json
     ],
     "requestId": "c065b48a-5952-436a-aa25-eb7865091879"
   }
+}
+```
+
+#### POST /stock-entries/{id}/delete — Delete an entry
+
+| | |
+|---|---|
+| **Auth** | Authorization: Bearer <accessToken> |
+| **Who can call** | Requires `inventory` = FULL |
+| **Idempotency-Key** | Required (header) |
+
+Shown as `actions.delete` on the entry. A draft that never got a number is removed for good with its files (`mode: "REMOVED"`). Anything else is hidden (`mode: "HIDDEN"`) and keeps its number, which is never reused: a pending entry is released first (stock reservations freed, status CANCELLED); a posted entry or a dispatched transfer is reversed first with the rules of Reverse (422 if stock would go negative, later entries depend on it, or a transfer was received) and its REV entry is hidden too. Hidden entries are left out of lists, dashboards, project and PO history and the stock movement report; `GET /stock-entries?deleted=true` (inventory FULL) lists them, and each has `deleted: { at, by, reason }`. On the stock card their movements stay (with `entry.deleted: true`) so the running balance adds up. Reversal entries can't be deleted: delete the original.
+
+**Path parameters**
+
+| Name | Type | Description |
+|---|---|---|
+| `id` | string (uuid) |  |
+
+**Request body (application/json)**
+
+| Field | Type | Req. | Description |
+|---|---|---|---|
+| `reason` | string | For numbered entries | 3–500 chars. Not needed for a draft without a number. |
+
+**Responses:** 200 OK · 400 Validation error · 401 Not authenticated, or token expired / revoked · 403 Forbidden (missing permission, CSRF rejected, account disabled/locked) · 404 Not found · 409 Conflict (duplicate, idempotency key reuse) · 422 Business rule violated
+
+*Request*
+
+```http
+POST /api/v1/stock-entries/0f0e4b1a-6a57-4c4e-9a59-1f0f2f7a3c11/delete
+Authorization: Bearer <accessToken>
+Idempotency-Key: 6f1c2d3e-delete-1
+Content-Type: application/json
+
+{ "reason": "Entered twice" }
+```
+
+*Response*
+
+```http
+HTTP 200 OK
+Content-Type: application/json
+
+{
+  "data": { "mode": "HIDDEN", "number": "GRN-L-2026-27-0001" }
 }
 ```
 

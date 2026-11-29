@@ -44,7 +44,7 @@ describe("seed", () => {
 
   it("gives Admin FULL and the other roles VIEW on the catalog", async () => {
     const roles = (await call(matrixRoute.GET, "GET", "/roles/matrix", { token })).body.data.roles;
-    expect(Object.fromEntries(roles.map((r: any) => [r.name, r.permissions.catalog]))).toEqual({ Admin: "FULL", Accounts: "VIEW", Manager: "VIEW", "Store Manager": "VIEW" });
+    expect(Object.fromEntries(roles.map((r: any) => [r.name, r.permissions.catalog]))).toEqual({ Admin: "FULL", Accounts: "FULL", Manager: "VIEW", "Store Manager": "VIEW", Finance: "VIEW" });
   });
 });
 

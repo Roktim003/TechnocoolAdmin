@@ -16,7 +16,9 @@ import {
 import { resolvePrices, ZERO_PRICES } from "../domain/pricing";
 import type { Product, ProductFields } from "../domain/types";
 import type { CreateProductInput, ImportProductRowInput, ProductFilters, UpdateProductInput } from "./dto";
-import type { CatalogActor, CatalogRepos, CatalogUnitOfWork } from "./ports";
+import { hasLevel } from "@/shared/rbac/levels";
+import { logger } from "@/shared/logger/logger";
+import type { CatalogActor, CatalogRepos, CatalogUnitOfWork, FileStore } from "./ports";
 
 export const ZERO_COST = "0.00";
 
@@ -108,7 +110,7 @@ export async function assertReferences(repos: CatalogRepos, next: ProductFields,
 }
 
 export class ProductService {
-  constructor(private readonly d: { uow: CatalogUnitOfWork }) {}
+  constructor(private readonly d: { uow: CatalogUnitOfWork; files?: Pick<FileStore, "delete"> }) {}
 
   private get repos() {
     return this.d.uow.repos;
@@ -193,6 +195,7 @@ export class ProductService {
 
   async update(actor: CatalogActor, id: string, input: UpdateProductInput): Promise<Product> {
     const before = await this.get(id);
+    if (before.deletedAt) throw CatalogErrors.productDeleted();
     assertCodeUnchanged(before.code, input.code);
 
     const { code: _code, priceCurrency, usdRate, purchaseCost, purchaseCostUsd, sellingPrice, sellingPriceUsd, ...rest } = input;
@@ -226,6 +229,7 @@ export class ProductService {
 
   private async setStatus(actor: CatalogActor, id: string, status: Product["status"]): Promise<Product> {
     const before = await this.get(id);
+    if (before.deletedAt) throw CatalogErrors.productDeleted();
     if (before.status === status) throw status === "ACTIVE" ? CatalogErrors.alreadyActive() : CatalogErrors.alreadyDiscontinued();
     return this.d.uow.transaction(async (r) => {
       const p = await r.products.setStatus(id, status, actor.actorId);
@@ -236,6 +240,45 @@ export class ProductService {
         before: { status: before.status },
         after: { status: p.status },
       });
+      return p;
+    });
+  }
+
+  /**
+   * Deletes a product (catalog FULL). One that no record uses is removed for good with its photos.
+   * One that entries, counts or purchase orders use is kept for their history but hidden (and
+   * discontinued); it must hold no stock, reservations or stock in transit. Codes are never reused.
+   */
+  async remove(actor: CatalogActor, id: string): Promise<{ mode: "REMOVED" | "HIDDEN"; code: string }> {
+    if (!hasLevel(actor.level, "FULL")) throw CatalogErrors.fullOnly();
+    const before = await this.get(id);
+    if (before.deletedAt) throw CatalogErrors.alreadyDeleted();
+    const out = await this.d.uow.transaction(async (r) => {
+      const use = await r.products.usage(id);
+      if (use.onHand) throw CatalogErrors.productHasStock("stock on hand");
+      if (use.reserved) throw CatalogErrors.productHasStock("stock held by pending entries");
+      if (use.inTransit) throw CatalogErrors.productHasStock("stock in transit");
+      if (!use.used) {
+        const { fileKeys } = await r.products.removeUnused(id);
+        await r.audit.record(actor, { action: "product.delete", entityType: "Product", entityId: id, before: productSnapshot(before), after: { mode: "REMOVED" } });
+        return { mode: "REMOVED" as const, fileKeys };
+      }
+      await r.products.setDeleted(id, actor.actorId, actor.actorId);
+      await r.audit.record(actor, { action: "product.delete", entityType: "Product", entityId: id, before: { status: before.status }, after: { mode: "HIDDEN", status: "DISCONTINUED" } });
+      return { mode: "HIDDEN" as const, fileKeys: [] as string[] };
+    });
+    if (out.fileKeys.length && this.d.files) await this.d.files.delete(out.fileKeys).catch((err) => logger.warn({ err, productId: id }, "product photo delete failed"));
+    return { mode: out.mode, code: before.code };
+  }
+
+  /** Brings back a deleted (hidden) product as ACTIVE. */
+  async restore(actor: CatalogActor, id: string): Promise<Product> {
+    if (!hasLevel(actor.level, "FULL")) throw CatalogErrors.fullOnly();
+    const before = await this.get(id);
+    if (!before.deletedAt) throw CatalogErrors.productNotDeleted();
+    return this.d.uow.transaction(async (r) => {
+      const p = await r.products.setDeleted(id, null, actor.actorId);
+      await r.audit.record(actor, { action: "product.restore", entityType: "Product", entityId: id, before: { status: before.status, deleted: true }, after: { status: p.status, deleted: false } });
       return p;
     });
   }

@@ -153,6 +153,7 @@ export const ProductFilterShape = {
   status: emptyToUndefined(ProductStatusSchema).openapi({ description: "ACTIVE | DISCONTINUED (case-insensitive)" }),
   source: emptyToUndefined(ProductSourceSchema).openapi({ description: "IMPORTED | LOCAL (case-insensitive)" }),
   trackSerial: emptyToUndefined(booleanLike).openapi({ type: "boolean" }),
+  deleted: emptyToUndefined(booleanLike).openapi({ type: "boolean", description: "true: only deleted (hidden) products, catalog FULL only. Default: deleted products are left out." }),
 };
 
 export const PRODUCT_SORT_FIELDS = ["name", "code", "createdAt", "sellingPrice"] as const;
@@ -165,6 +166,7 @@ export type ProductFilters = {
   status?: "ACTIVE" | "DISCONTINUED";
   source?: "IMPORTED" | "LOCAL";
   trackSerial?: boolean;
+  deleted?: boolean;
 };
 
 export const CheckCodeQuerySchema = z.object({ code: z.string().max(64).default("") });
@@ -281,6 +283,7 @@ export const ProductSummarySchema = z
     barcode: z.string().nullable(),
     thumbnailUrl: z.string().nullable(),
     updatedAt: z.string().datetime(),
+    deleted: z.object({ at: z.string().datetime(), by: Ref.nullable() }).nullable().openapi({ description: "Set when the product was deleted (kept because records use it)" }),
   })
   .openapi("ProductSummary");
 

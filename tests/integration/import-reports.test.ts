@@ -100,6 +100,8 @@ async function storeManagerWithReports() {
 
 beforeAll(async () => {
   await resetDatabase();
+  // These tests check completeness with CI and B/E required (the default is none).
+  await prisma.inventorySettings.upsert({ where: { id: 1 }, create: { id: 1, importDocsRequiredToPost: ["CI", "BOE"] }, update: { importDocsRequiredToPost: ["CI", "BOE"] } });
   token = await adminToken();
   A = await wh("A");
   B = await wh("B");

@@ -24,7 +24,7 @@ beforeEach(async () => {
 
 describe("authorization", () => {
   it("returns 403 to non-Admin roles on every users / roles / history / audit endpoint", async () => {
-    for (const role of ["Accounts", "Manager", "Store Manager"]) {
+    for (const role of ["Finance", "Manager", "Store Manager"]) {
       const user = await createUser(token, { role });
       const { accessToken } = await loginMobile(user.username, user.password);
       const id = user.id;
@@ -168,23 +168,23 @@ describe("PATCH /users/:id", () => {
     const res = await call(userRoute.PATCH, "PATCH", `/users/${user.id}`, {
       token,
       params: { id: user.id },
-      body: { name: "Renamed", warehouseIds: [await warehouseId("B")], roleId: await roleId("Accounts") },
+      body: { name: "Renamed", warehouseIds: [await warehouseId("B")], roleId: await roleId("Finance") },
     });
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ name: "Renamed", role: { name: "Accounts" } });
+    expect(res.body.data).toMatchObject({ name: "Renamed", role: { name: "Finance" } });
     expect(res.body.data.warehouses.map((w: any) => w.code)).toEqual(["B"]);
 
     const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: "user.update", entityId: user.id } });
     expect(audit.before).toMatchObject({ name: user.name, roleName: "Store Manager", warehouses: ["A"] });
-    expect(audit.after).toMatchObject({ name: "Renamed", roleName: "Accounts", warehouses: ["B"] });
+    expect(audit.after).toMatchObject({ name: "Renamed", roleName: "Finance", warehouses: ["B"] });
   });
 
   it("applies a role change to the user's permissions immediately", async () => {
     const user = await createUser(token, { role: "Store Manager" });
     const { accessToken } = await loginMobile(user.username, user.password);
-    await call(userRoute.PATCH, "PATCH", `/users/${user.id}`, { token, params: { id: user.id }, body: { roleId: await roleId("Accounts") } });
+    await call(userRoute.PATCH, "PATCH", `/users/${user.id}`, { token, params: { id: user.id }, body: { roleId: await roleId("Finance") } });
     const me = await call(meRoute.GET, "GET", "/auth/me", { token: accessToken });
-    expect(me.body.data.role.name).toBe("Accounts");
+    expect(me.body.data.role.name).toBe("Finance");
     expect(me.body.data.permissions.reports).toBe("FULL");
   });
 

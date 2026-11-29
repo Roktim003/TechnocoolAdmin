@@ -45,7 +45,7 @@ export function prismaLookups(db: Db): Lookups {
 
     products: (q, limit) =>
       db.product.findMany({
-        where: q.trim() ? { OR: [{ code: { contains: q.trim(), mode: "insensitive" } }, { name: { contains: q.trim(), mode: "insensitive" } }, { model: { contains: q.trim(), mode: "insensitive" } }] } : {},
+        where: { deletedAt: null, ...(q.trim() ? { OR: [{ code: { contains: q.trim(), mode: "insensitive" } }, { name: { contains: q.trim(), mode: "insensitive" } }, { model: { contains: q.trim(), mode: "insensitive" } }] } : {}) },
         select: { id: true, code: true, name: true },
         orderBy: { code: "asc" },
         take: limit,

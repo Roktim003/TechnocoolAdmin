@@ -2,8 +2,10 @@
 
 /* eslint-disable @next/next/no-img-element -- photos come from the authenticated API proxy */
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
+import { confirmDialog } from "@/components/ui/ConfirmDialog";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { Modal } from "@/components/ui/Modal";
 import { Notification } from "@/components/ui/Notification";
@@ -31,6 +33,8 @@ const ACTIONS: Record<string, string> = {
   "product.update": "Edited",
   "product.discontinue": "Discontinued",
   "product.reactivate": "Reactivated",
+  "product.delete": "Deleted",
+  "product.restore": "Restored",
   "product.photo_add": "Photos added",
   "product.photo_update": "Photos rearranged",
   "product.photo_remove": "Photo removed",
@@ -181,6 +185,7 @@ export function ProductDetail({
   const [notice, setNotice] = useState<{ kind: "success" | "error" | "warning"; title: string; message?: string } | null>(() => savedNotice(saved, photoError, stockPosted, stockError));
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const router = useRouter();
 
   useEffect(() => {
     if (saved || photoError || stockError) window.history.replaceState(null, "", `/catalog/${initial.id}`);
@@ -202,6 +207,44 @@ export function ProductDetail({
     [p.id],
   );
 
+  const remove = useCallback(async () => {
+    const ok = await confirmDialog({
+      title: `Delete ${p.name}?`,
+      message:
+        "If no entry, count or purchase order uses this product, it is removed for good with its photos. Otherwise it is hidden from lists and can't be used again, but its history stays and an Admin can restore it. A product that still has stock can't be deleted.",
+      confirmText: "Delete product",
+      cancelText: "Keep product",
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const { data } = await api<{ data: { mode: "REMOVED" | "HIDDEN" } }>(`/products/${p.id}`, { method: "DELETE" });
+      if (data.mode === "REMOVED") {
+        router.push(`/catalog?deleted=${encodeURIComponent(p.code)}`);
+        return;
+      }
+      setP((await api<{ data: ProductDto }>(`/products/${p.id}`)).data);
+      setNotice({ kind: "success", title: "Product deleted", message: "It was used by stock records, so it is kept (hidden) for their history. You can restore it here." });
+    } catch (err) {
+      setNotice({ kind: "error", title: "Could not delete the product", message: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  }, [p.id, p.name, p.code, router]);
+
+  const restore = useCallback(async () => {
+    setBusy(true);
+    try {
+      setP((await api<{ data: ProductDto }>(`/products/${p.id}/restore`, { method: "POST" })).data);
+      setNotice({ kind: "success", title: "Product restored", message: "It is active again and shows in lists." });
+    } catch (err) {
+      setNotice({ kind: "error", title: "Could not restore the product", message: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  }, [p.id]);
+
   const photo = p.photos[photoIndex] ?? p.photos[0];
 
   return (
@@ -213,15 +256,24 @@ export function ProductDetail({
           </p>
           <h1 className={styles.detailTitle}>
             {p.name}
-            <Tag kind={p.status === "ACTIVE" ? "green" : "gray"}>{STATUS_LABEL[p.status]}</Tag>
+            {p.deleted ? <Tag kind="red">Deleted</Tag> : <Tag kind={p.status === "ACTIVE" ? "green" : "gray"}>{STATUS_LABEL[p.status]}</Tag>}
           </h1>
           <p className={styles.detailSub}>
             <span className={styles.mono}>{p.code}</span>
             {p.model ? ` · Model ${p.model}` : ""}
           </p>
         </div>
-        {caps.canManage ? (
+        {caps.canManage && p.deleted ? (
           <div className={styles.detailActions}>
+            <Button kind="secondary" onClick={restore} disabled={busy}>
+              Restore
+            </Button>
+          </div>
+        ) : caps.canManage ? (
+          <div className={styles.detailActions}>
+            <Button kind="danger" onClick={remove} disabled={busy}>
+              Delete
+            </Button>
             {p.status === "ACTIVE" ? (
               <Button kind="danger" onClick={() => setConfirm(true)} disabled={busy}>
                 Discontinue
@@ -237,6 +289,13 @@ export function ProductDetail({
           </div>
         ) : null}
       </div>
+
+      {p.deleted ? (
+        <Notification kind="warning" title="This product is deleted" className={styles.notice}>
+          Deleted {formatDateTime(p.deleted.at)}
+          {p.deleted.by ? ` by ${p.deleted.by.name}` : ""}. It is hidden from lists and can’t be used in new entries; its history is kept.
+        </Notification>
+      ) : null}
 
       {notice ? (
         <Notification kind={notice.kind} title={notice.title} onClose={() => setNotice(null)} className={styles.notice}>
@@ -317,7 +376,14 @@ export function ProductDetail({
               </dl>
             </section>
 
-            {caps.canSeeStock ? <ProductStock productId={p.id} unitCode={p.unit.code} seeCost={caps.seeCost} canAddStock={caps.canAddStock} /> : null}
+            {caps.canSeeStock ? (
+              <ProductStock
+                product={{ id: p.id, code: p.code, unitCode: p.unit.code, trackSerial: p.trackSerial, purchaseCost: p.purchaseCost, active: p.status === "ACTIVE" }}
+                seeCost={caps.seeCost}
+                canAddStock={caps.canAddStock && caps.seeCost}
+                canOpening={caps.canAddOpeningStock}
+              />
+            ) : null}
 
             <section className={styles.section} aria-labelledby="d-optional">
               <h2 id="d-optional" className={styles.sectionTitle}>

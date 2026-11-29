@@ -10,7 +10,11 @@ export interface SeedRole {
 
 export const ADMIN_ROLE_NAME = "Admin";
 
-/** The four roles StockBook ships with. Only Admin is locked; the others are editable. */
+/**
+ * The four roles StockBook ships with. Admin and Accounts are locked full-access roles: every
+ * module FULL, every money flag on, admin-only actions too, and they can't be edited or deleted
+ * (the seed re-applies this on every start). Manager and Store Manager are editable.
+ */
 export const SEED_ROLES: SeedRole[] = [
   {
     name: ADMIN_ROLE_NAME,
@@ -21,10 +25,10 @@ export const SEED_ROLES: SeedRole[] = [
   },
   {
     name: "Accounts",
-    description: "Finance team: approves stock movements, full reports.",
-    isLocked: false,
-    permissions: { dashboard: "VIEW", catalog: "VIEW", inventory: "APPROVE", purchasing: "VIEW", projects: "VIEW", reports: "FULL", users: "NONE", overheads: "FULL" },
-    flags: { seeCost: true, seeProfit: true, seeMargin: false },
+    description: "Finance team: full access to everything, like Admin. Locked.",
+    isLocked: true,
+    permissions: { dashboard: "FULL", catalog: "FULL", inventory: "FULL", purchasing: "FULL", projects: "FULL", reports: "FULL", users: "FULL", overheads: "FULL" },
+    flags: { seeCost: true, seeProfit: true, seeMargin: true },
   },
   {
     name: "Manager",

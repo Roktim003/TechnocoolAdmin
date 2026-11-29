@@ -73,6 +73,22 @@ for (const [action, summary] of [
   });
 }
 
+path(
+  "delete",
+  "/products/{id}",
+  "Delete a product",
+  `${FULL} A product no record uses is removed for good (with its photos). One used by entries, counts or purchase orders is kept for their history but hidden from lists and lookups (by-code / by-barcode give 404) and discontinued; \`?deleted=true\` on the list shows it and POST /products/{id}/restore brings it back. Refused (422 PRODUCT_HAS_STOCK) while it has stock on hand, reserved or in transit. Codes are never reused.`,
+  {
+    request: { params: IdParams, headers: IdempotencyHeaders },
+    responses: { 200: json(dataOf(z.object({ mode: z.enum(["REMOVED", "HIDDEN"]), code: z.string() }))), ...errors(401, 403, 404, 422) },
+  },
+);
+
+path("post", "/products/{id}/restore", "Restore a deleted product", `${FULL} Brings back a hidden product as ACTIVE.`, {
+  request: { params: IdParams, headers: IdempotencyHeaders },
+  responses: { 200: json(dataOf(ProductSchema)), ...errors(401, 403, 404, 422) },
+});
+
 path("get", "/products/{id}/history", "Audit history of a product", `${VIEW} Who changed what and when. ${COST}`, {
   request: { params: IdParams, query: z.object({ page: z.number().int().optional(), pageSize: z.number().int().max(100).optional() }) },
   responses: { 200: json(listOf(AuditLogSchema)), ...errors(401, 403, 404) },

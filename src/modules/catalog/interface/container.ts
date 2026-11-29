@@ -14,7 +14,7 @@ function build() {
   const files = storage();
   return {
     references: new ReferenceService({ uow }),
-    products: new ProductService({ uow }),
+    products: new ProductService({ uow, files }),
     photos: new PhotoService({ uow, files, images: { process: processImage } }),
     imports: new ImportService({ uow, files, sheets: excelSpreadsheet }),
     files,

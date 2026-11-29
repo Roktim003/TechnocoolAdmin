@@ -149,6 +149,7 @@ export const stockMovement = defineReport({
     const type = str(p, "type");
     const cond = where([
       sql`m."warehouseId" = ANY(${uuidArray(ctx.scope)})`,
+      sql`e."deletedAt" IS NULL`,
       from ? sql`m."postedAt" >= ${from}` : null,
       to ? sql`m."postedAt" <= ${to}` : null,
       type ? sql`e.type = ${type}::"StockEntryType"` : null,
@@ -241,7 +242,8 @@ export const stockAging = defineReport({
                SUM(m."qtyChange") OVER (PARTITION BY m."productId", m."warehouseId" ORDER BY m.seq DESC) AS cum
         FROM "StockMovement" m
         JOIN onhand o ON o."productId" = m."productId" AND o."warehouseId" = m."warehouseId"
-        WHERE m."qtyChange" > 0
+        JOIN "StockEntry" re ON re.id = m."entryId"
+        WHERE m."qtyChange" > 0 AND re."deletedAt" IS NULL
       ), received AS (
         SELECT "productId", "warehouseId", SUM(qty) AS qty FROM receipts GROUP BY 1, 2
       ), layers AS (

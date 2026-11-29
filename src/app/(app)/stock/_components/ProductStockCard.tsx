@@ -56,9 +56,18 @@ export function ProductStockCard({ caps, productId, warehouses }: { caps: StockC
       header: "Entry",
       render: (m) =>
         m.entry ? (
-          <Link href={`/stock/${m.entry.id}`} className={styles.mono}>
-            {m.entry.number}
-          </Link>
+          <span className={styles.nowrap}>
+            <Link href={`/stock/${m.entry.id}`} className={styles.mono}>
+              {m.entry.number}
+            </Link>
+            {/* Kept so the running balance adds up: a deleted entry and its reversal cancel out. */}
+            {m.entry.deleted ? (
+              <>
+                {" "}
+                <Tag kind="gray" title="This entry was deleted; it and its reversal cancel out.">Deleted</Tag>
+              </>
+            ) : null}
+          </span>
         ) : (
           "—"
         ),

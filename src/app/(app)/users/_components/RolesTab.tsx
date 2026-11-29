@@ -196,8 +196,8 @@ export function RolesTab({ roles, reloadRoles, notify }: { roles: RoleDto[]; rel
           <div className={styles.editor}>
             {attempt && nameProblem ? <FormProblems problems={{ name: nameProblem }} labels={ROLE_LABELS} /> : null}
             {selected.isLocked ? (
-              <Notification kind="info" title="The Admin role is locked">
-                Admin always has Full access to every module and can see cost, profit and margin. It cannot be edited or deleted.
+              <Notification kind="info" title={`The ${selected.name} role is locked`}>
+                {selected.name} always has Full access to every module, can see cost, profit and margin, and can do everything an Admin can. It cannot be edited or deleted.
               </Notification>
             ) : null}
             <TextField

@@ -129,7 +129,7 @@ export interface MovementDto {
   id: string;
   seq: string;
   postedAt: string;
-  entry: { id: string; number: string | null; type: EntryType } | null;
+  entry: { id: string; number: string | null; type: EntryType; deleted?: boolean } | null;
   product: { id: string; code: string; name: string };
   warehouse: { id: string; code: string; name: string };
   condition: "GOOD" | "DAMAGED";

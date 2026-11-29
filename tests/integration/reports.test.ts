@@ -166,7 +166,7 @@ describe("4 · low stock", () => {
     expect(r.data[0]._id).toBe(ids.p3);
     expect(r.report.rowAction).toMatchObject({ kind: "createPo" });
 
-    const accounts = (await userToken(token, "Accounts")).token; // purchasing VIEW
+    const accounts = (await userToken(token, "Finance")).token; // purchasing VIEW
     const a = await rowsOf("low-stock", {}, accounts);
     expect(a.report.rowAction).toBeNull();
     expect(a.data[0]._id).toBeUndefined();
@@ -261,7 +261,7 @@ describe("14 · audit log", () => {
 
 describe("sensitive fields and scope", () => {
   it("Accounts gets profit but no margin or contract value", async () => {
-    const t = (await userToken(token, "Accounts")).token;
+    const t = (await userToken(token, "Finance")).token;
     const sales = await rowsOf("sales", {}, t);
     expect(sales.data[0]).toHaveProperty("profit");
     expect(sales.report.columns.map((c: any) => c.key)).toContain("profitPercent");

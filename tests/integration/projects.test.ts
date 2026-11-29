@@ -276,7 +276,7 @@ describe("permissions and sensitive data", () => {
   it("contract value / margin only with seeMargin; cost amounts only with seeCost", async () => {
     const pr = await newProject({ contractValue: "50000" });
     await addCost(pr.id, { amount: "1200" });
-    const accounts = await userToken(token, "Accounts", ["A", "B"]); // VIEW, seeCost, no seeMargin
+    const accounts = await userToken(token, "Finance", ["A", "B"]); // VIEW, seeCost, no seeMargin
     const mgr = await userToken(token, "Manager", ["A", "B"]); // CREATE, seeCost, no seeMargin
     for (const u of [accounts, mgr]) {
       const d = (await get(pr.id, u.token)).body.data;

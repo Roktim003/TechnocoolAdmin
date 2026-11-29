@@ -77,7 +77,7 @@ describe("role rules", () => {
     expect(Object.values(blank.permissions).every((l) => l === "NONE")).toBe(true);
     expect(blank.flags).toEqual({ seeCost: false, seeProfit: false, seeMargin: false });
 
-    const template = SEED_ROLES[1]!;
+    const template = SEED_ROLES.find((r) => r.name === "Store Manager")!;
     const copy = initialPermissions(template);
     expect(copy).toEqual({ permissions: template.permissions, flags: template.flags });
     copy.permissions.users = "FULL";
@@ -86,6 +86,12 @@ describe("role rules", () => {
 
   it("seed roles define every module", () => {
     for (const r of SEED_ROLES) expect(Object.keys(r.permissions).sort()).toEqual([...MODULE_KEYS].sort());
-    expect(SEED_ROLES.filter((r) => r.isLocked).map((r) => r.name)).toEqual(["Admin"]);
+    // Admin and Accounts are the locked full-access roles: everything FULL, every money flag on.
+    const locked = SEED_ROLES.filter((r) => r.isLocked);
+    expect(locked.map((r) => r.name)).toEqual(["Admin", "Accounts"]);
+    for (const r of locked) {
+      expect(Object.values(r.permissions).every((l) => l === "FULL")).toBe(true);
+      expect(r.flags).toEqual({ seeCost: true, seeProfit: true, seeMargin: true });
+    }
   });
 });

@@ -149,7 +149,7 @@ describe("import", () => {
 
   it("only the uploader can read a job's status", async () => {
     const res = await runImport(await file([row("OWN-1")]), "validate");
-    const { token: other } = await tokenForRole(token, "Accounts", "FULL");
+    const { token: other } = await tokenForRole(token, "Finance", "FULL");
     expect((await call(importStatusRoute.GET, "GET", "/x", { token: other, params: { jobId: res.jobId } })).status).toBe(404);
   });
 });

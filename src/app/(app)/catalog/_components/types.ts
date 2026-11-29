@@ -14,6 +14,8 @@ export interface CatalogCaps {
   canSeeStock: boolean;
   /** inventory ≥ CREATE: may create stock entries. */
   canAddStock: boolean;
+  /** purchasing = FULL: may create suppliers (the product form's "+ New supplier"). */
+  canCreateSupplier: boolean;
 }
 
 export const STATUS_LABEL = { ACTIVE: "Active", DISCONTINUED: "Discontinued" } as const;

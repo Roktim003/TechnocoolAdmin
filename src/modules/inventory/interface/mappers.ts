@@ -19,6 +19,10 @@ export function entryActions(e: EntryRecord, a: InventoryActor, posting?: Postin
   const approver = hasLevel(a.level, "APPROVE") && inScope && !mine;
   // Without the settings, the strictest rule (approval on).
   const direct = canPostDirectly(postingUser(a), e.type, posting ?? { entriesNeedApproval: true, adminWriteOffNeedsApproval: false }, !!e.purchaseOrder);
+  // A deleted entry is read-only.
+  if (e.deletedAt) {
+    return { edit: false, submit: false, post: false, approve: false, reject: false, cancel: false, reverse: false, receive: false, delete: false, editLandedCost: false, waitingForOtherApprover: false, editImportDocs: false };
+  }
   return {
     edit: EDITABLE.includes(e.status) && mine && inScope,
     /** Offered while approval is on, or when this entry can't be posted directly. */
@@ -29,6 +33,8 @@ export function entryActions(e: EntryRecord, a: InventoryActor, posting?: Postin
     cancel: CANCELLABLE.includes(e.status) && (mine || full),
     reverse: full && inScope && e.type !== "REVERSAL" && (e.status === "POSTED" || (e.type === "TRANSFER" && e.status === "DISPATCHED")),
     receive: e.type === "TRANSFER" && e.status === "DISPATCHED" && !!e.toWarehouse && a.warehouseIds.includes(e.toWarehouse.id) && hasLevel(a.level, "CREATE"),
+    /** Inventory FULL: remove a draft, hide anything else (a posted one is reversed first). Not a reversal or a received transfer. */
+    delete: full && (inScope || (!!e.toWarehouse && a.warehouseIds.includes(e.toWarehouse.id))) && e.type !== "REVERSAL" && !(e.type === "TRANSFER" && e.status === "RECEIVED"),
     /** Pending import GRN: a verifier who can see costs may set landed-cost charges and the customs rate. */
     editLandedCost: e.type === "GRN_IMPORT" && e.status === "PENDING" && inScope && hasLevel(a.level, "APPROVE") && a.canSeeCost,
     /** Pending and created by the viewer: someone else has to verify it. */
@@ -152,6 +158,8 @@ export function toEntryDto(e: EntryRecord, viewer: InventoryActor, opts: EntryDt
     receivedByUser: e.receivedByUser,
     rejectionReason: e.rejectionReason,
     reversalReason: e.reversalReason,
+    /** Set when the entry was deleted (only listed with ?deleted=true). */
+    deleted: e.deletedAt ? { at: e.deletedAt.toISOString(), by: e.deletedBy, reason: e.deleteReason } : null,
     submittedAt: iso(e.submittedAt),
     verifiedAt: iso(e.verifiedAt),
     postedAt: iso(e.postedAt),
@@ -185,7 +193,7 @@ export function toMovementDto(m: MovementRecord) {
     id: m.id,
     seq: m.seq,
     postedAt: m.postedAt.toISOString(),
-    entry: m.entry,
+    entry: { id: m.entry.id, number: m.entry.number, type: m.entry.type, deleted: !!m.entry.deletedAt },
     product: m.product,
     warehouse: m.warehouse,
     condition: m.condition,

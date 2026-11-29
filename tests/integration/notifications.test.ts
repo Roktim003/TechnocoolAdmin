@@ -58,7 +58,7 @@ describe("notification recipients", () => {
     await grn(token, A, [{ productId: p.id, qty: 10, unitPrice: "10" }]);
     const creator = await person("Store Manager", ["A"]);
     const mgrA = await person("Manager", ["A"]);
-    const accountsA = await person("Accounts", ["A", "B"]);
+    const accountsA = await person("Finance", ["A", "B"]);
     const mgrB = await person("Manager", ["B"]);
     const storeA = await person("Store Manager", ["A"]);
     const e = (await createEntry(creator.token, { ...issue(p.id, 2), action: "submit", projectId: await project() })).body.data;
@@ -289,7 +289,7 @@ describe("low stock", () => {
     const p = await product(token, { minStockLevel: "3" });
     const mgr = await person("Manager", ["A"]);
     const optOut = await person("Manager", ["A"]);
-    const accounts = await person("Accounts", ["A"]);
+    const accounts = await person("Finance", ["A"]);
     await call(prefsRoute.PATCH, "PATCH", "/x", { token: optOut.token, body: { preferences: [{ type: "LOW_STOCK_DIGEST", email: false }] } });
     const r = await inventory().alerts.digest();
     expect(r).toEqual({ products: 1, emailed: 1 });
@@ -303,8 +303,8 @@ describe("low stock", () => {
     // Settings (FULL): add Accounts, schedule the digest; audit-logged.
     const before = (await call(alertSettingsRoute.GET, "GET", "/x", { token })).body.data;
     expect(before).toMatchObject({ digestEnabled: true, digestTime: "09:00" });
-    expect(before.roles.map((x: any) => x.name)).toEqual(expect.arrayContaining(["Admin", "Manager", "Accounts"]));
-    const upd = await call(alertSettingsRoute.PATCH, "PATCH", "/x", { token, body: { lowStockRoleIds: [...before.lowStockRoleIds, await roleId("Accounts")], digestTime: "08:30" } });
+    expect(before.roles.map((x: any) => x.name)).toEqual(expect.arrayContaining(["Admin", "Manager", "Finance"]));
+    const upd = await call(alertSettingsRoute.PATCH, "PATCH", "/x", { token, body: { lowStockRoleIds: [...before.lowStockRoleIds, await roleId("Finance")], digestTime: "08:30" } });
     expect(upd.status).toBe(200);
     expect((await getQueue(QUEUES.alerts).getJobScheduler("low-stock-digest"))?.pattern).toBe("30 8 * * *");
     expect(await prisma.auditLog.count({ where: { action: "alert_settings.update" } })).toBe(1);
@@ -385,7 +385,7 @@ describe("push notifications", () => {
     const creator = await person("Store Manager", ["A"]);
     const twoPhones = await person("Manager", ["A"]);
     const muted = await person("Manager", ["A"]);
-    const noPhone = await person("Accounts", ["A"]);
+    const noPhone = await person("Finance", ["A"]);
     await register(twoPhones.token, fcm("m1"));
     await register(twoPhones.token, fcm("m2"), { platform: "IOS" });
     await register(muted.token, fcm("muted"));

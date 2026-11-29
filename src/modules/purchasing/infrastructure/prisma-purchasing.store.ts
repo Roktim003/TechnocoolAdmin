@@ -282,7 +282,8 @@ export function prismaPurchasingStore(db: Db): PurchasingStore {
     },
     async receipts(poId) {
       const rows = await db.stockEntry.findMany({
-        where: { purchaseOrderId: poId },
+        // Deleted GRNs (and the hidden reversals of deleted posted ones) are left out.
+        where: { purchaseOrderId: poId, deletedAt: null },
         orderBy: { createdAt: "asc" },
         select: { id: true, number: true, draftRef: true, type: true, status: true, entryDate: true, postedAt: true, createdBy: ref, lines: { select: { qty: true } } },
       });

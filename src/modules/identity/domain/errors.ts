@@ -14,8 +14,8 @@ export const IdentityErrors = {
   roleNameTaken: (name: string) => new ConflictError(`A role named '${name}' already exists.`, [{ path: "name", message: "Role name is already taken." }]),
   cannotDisableSelf: () => new BusinessRuleError("You cannot disable your own account.", "CANNOT_DISABLE_SELF"),
   cannotChangeOwnRole: () => new BusinessRuleError("You cannot change your own role.", "CANNOT_CHANGE_OWN_ROLE"),
-  lastAdmin: () => new BusinessRuleError("At least one active user must keep the Admin role.", "LAST_ADMIN"),
-  roleLocked: () => new BusinessRuleError("The Admin role is locked and cannot be edited or deleted.", "ROLE_LOCKED"),
+  lastAdmin: () => new BusinessRuleError("At least one active user must keep a full-access role (Admin or Accounts).", "LAST_ADMIN"),
+  roleLocked: () => new BusinessRuleError("This role is locked (full access to everything) and cannot be edited or deleted.", "ROLE_LOCKED"),
   roleInUse: (count: number) =>
     new BusinessRuleError(
       `This role is assigned to ${count} user${count === 1 ? "" : "s"}. Move them to another role before deleting it.`,

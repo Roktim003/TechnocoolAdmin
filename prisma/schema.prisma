@@ -139,10 +139,12 @@ model User {
 
   productsCreated Product[]      @relation("ProductCreatedBy")
   productsUpdated Product[]      @relation("ProductUpdatedBy")
+  productsDeleted Product[]      @relation("ProductDeletedBy")
   productPhotos   ProductPhoto[]
 
   entriesCreated  StockEntry[] @relation("EntryCreatedBy")
   entriesVerified StockEntry[] @relation("EntryVerifiedBy")
+  entriesDeleted  StockEntry[] @relation("EntryDeletedBy")
   entriesReceived StockEntry[] @relation("EntryReceivedBy")
   attachments     Attachment[]
 
@@ -372,6 +374,9 @@ model Product {
   discontinuedAt      DateTime?
   createdById         String?        @db.Uuid
   updatedById         String?        @db.Uuid
+  /// Deleted by a user while it has history: hidden from the catalog and pickers (a product never used is removed instead).
+  deletedAt           DateTime?
+  deletedById         String?        @db.Uuid
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
 
@@ -381,6 +386,7 @@ model Product {
   purchaseUnit    Unit?               @relation("ProductPurchaseUnit", fields: [purchaseUnitId], references: [id], onDelete: Restrict)
   createdBy       User?               @relation("ProductCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   updatedBy       User?               @relation("ProductUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  deletedBy       User?               @relation("ProductDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
   defaultSupplier Supplier?           @relation("ProductDefaultSupplier", fields: [defaultSupplierId], references: [id], onDelete: SetNull)
   photos          ProductPhoto[]
   entryLines      StockEntryLine[]
@@ -795,6 +801,11 @@ model StockEntry {
   cancelledAt     DateTime?
   reversedAt      DateTime?
   reversalReason  String?
+  /// Deleted by a user: hidden from lists and reports. A posted entry is reversed first (its reversal is hidden too);
+  /// a draft without a number is removed instead.
+  deletedAt       DateTime?
+  deletedById     String?          @db.Uuid
+  deleteReason    String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -812,6 +823,7 @@ model StockEntry {
   createdBy      User           @relation("EntryCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   verifiedBy     User?          @relation("EntryVerifiedBy", fields: [verifiedById], references: [id], onDelete: Restrict)
   receivedByUser User?          @relation("EntryReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
+  deletedBy      User?          @relation("EntryDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
   purchaseOrder  PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
 
   lines          StockEntryLine[]

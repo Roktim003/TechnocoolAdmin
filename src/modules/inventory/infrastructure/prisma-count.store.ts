@@ -161,6 +161,7 @@ export function prismaCountStore(db: Db): CountStore {
         where: {
           AND: [
             scoped,
+            { deletedAt: null },
             scope === "SELECTED_PRODUCTS" ? {} : { OR: [{ status: "ACTIVE" }, { balances: { some: { warehouseId, qtyOnHand: { gt: 0 } } } }] },
           ],
         },

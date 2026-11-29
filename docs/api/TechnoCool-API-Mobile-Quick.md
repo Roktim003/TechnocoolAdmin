@@ -8,7 +8,7 @@ Every `/api/v1` endpoint for the Android and iOS apps: URL, who may call it, par
 - **Examples are shortened:** a list in example JSON shows its first item and `// … N more`; a long response that repeats an earlier one says `same record as in <endpoint>`. Each endpoint has one example here.
 - **Full reference:** [StockBook-API-Mobile.md](StockBook-API-Mobile.md) has every example (errors, other roles) with complete JSON. The live spec is `GET /api/v1/openapi.json` (Swagger UI at `/api/docs`).
 
-## All 204 endpoints
+## All 207 endpoints
 
 **3. Sign-in, tokens and profile**
 
@@ -57,8 +57,10 @@ Every `/api/v1` endpoint for the Android and iOS apps: URL, who may call it, par
 | POST | `/products` | Create a product |
 | PATCH | `/products/{id}` | Update a product |
 | GET | `/products/check-code` | Check whether a product code is free |
-| POST | `/products/{id}/discontinue` | Discontinue a product (never deleted; can't be picked in new entries) |
+| POST | `/products/{id}/discontinue` | Discontinue a product (can't be picked in new entries) |
 | POST | `/products/{id}/reactivate` | Reactivate a discontinued product |
+| DELETE | `/products/{id}` | Delete a product |
+| POST | `/products/{id}/restore` | Restore a deleted product |
 | POST | `/products/{id}/photos` | Upload photos |
 | PATCH | `/products/{id}/photos/{photoId}` | Set primary photo or move it |
 | DELETE | `/products/{id}/photos/{photoId}` | Delete a photo |
@@ -101,6 +103,7 @@ Every `/api/v1` endpoint for the Android and iOS apps: URL, who may call it, par
 | POST | `/stock-entries/{id}/reject` | Reject a pending entry |
 | POST | `/stock-entries/{id}/cancel` | Cancel a draft, pending or rejected entry |
 | POST | `/stock-entries/{id}/reverse` | Reverse a posted entry |
+| POST | `/stock-entries/{id}/delete` | Delete an entry |
 | POST | `/stock-entries/{id}/receive` | Receive a dispatched transfer |
 | PUT | `/stock-entries/{id}/landed-cost` | Set landed-cost charges / customs rate of a pending import GRN |
 | PATCH | `/stock-entries/{id}/import-shipment` | Edit the import document details of a GRN (Imported) |
@@ -436,7 +439,7 @@ Slow work runs on a background worker. The request returns `202 Accepted` with a
 ### 2.10 Ids, codes and statuses
 
 - Ids are UUIDs. A malformed id in the path returns 404.
-- Product codes are unique and never change. Products are never deleted: they become `DISCONTINUED` (lists include them unless you filter `status=ACTIVE`, which product pickers should do).
+- Product codes are unique and never change (not even after a delete). Products are usually `DISCONTINUED` rather than deleted (lists include them unless you filter `status=ACTIVE`, which product pickers should do). `DELETE /products/{id}` (catalog FULL) removes a product no record uses; one that records use is hidden (`deleted` set, left out of lists) and can be restored.
 - Enums are upper-case strings (`GRN_IMPORT`, `PENDING`, `ANDROID`). The tables in each chapter and the OpenAPI spec list every value. Don't break on a value you don't know — show it as text.
 
 ## 3. Sign-in, tokens and profile
@@ -2214,7 +2217,7 @@ Content-Type: application/json
 }
 ```
 
-#### POST /products/{id}/discontinue — Discontinue a product (never deleted; can't be picked in new entries)
+#### POST /products/{id}/discontinue — Discontinue a product (can't be picked in new entries)
 
 | | |
 |---|---|
@@ -2232,7 +2235,7 @@ Content-Type: application/json
 
 **Example: Discontinue a product  (as Admin)**
 
-> Requires catalog FULL. No body. Products are never deleted; discontinued ones stay in history but can't be used in new entries.
+> Requires catalog FULL. No body. Discontinued products stay in history but can't be used in new entries.
 
 *Request*
 
@@ -2291,6 +2294,53 @@ Content-Type: application/json
   "data": { /* same record as in GET /products/{id} */ }
 }
 ```
+
+#### DELETE /products/{id} — Delete a product
+
+| | |
+|---|---|
+| **Auth** | Authorization: Bearer <accessToken> |
+| **Who can call** | Requires `catalog` = FULL |
+| **Idempotency-Key** | Optional (header) — recommended |
+
+A product that no record uses is removed for good, with its photos (`mode: "REMOVED"`). A product that entries, counts or purchase orders use is kept for their history but hidden (`mode: "HIDDEN"`): it is left out of `GET /products`, by-code / by-barcode give 404, it is set DISCONTINUED, and `GET /products/{id}` shows `deleted: { at, by }`. Refused (422 `PRODUCT_HAS_STOCK`) while it has stock on hand, reserved or in transit. Product codes are never reused. `GET /products?deleted=true` (catalog FULL) lists the hidden products.
+
+**Path parameters**
+
+| Name | Type | Description |
+|---|---|---|
+| `id` | string (uuid) |  |
+
+**Responses:** 200 OK · 401 Not authenticated, or token expired / revoked · 403 Forbidden (missing permission, CSRF rejected, account disabled/locked) · 404 Not found · 422 Business rule violated
+
+*Response*
+
+```http
+HTTP 200 OK
+Content-Type: application/json
+
+{
+  "data": { "mode": "HIDDEN", "code": "LG-S4-Q12JA3WF" }
+}
+```
+
+#### POST /products/{id}/restore — Restore a deleted product
+
+| | |
+|---|---|
+| **Auth** | Authorization: Bearer <accessToken> |
+| **Who can call** | Requires `catalog` = FULL |
+| **Idempotency-Key** | Optional (header) — recommended |
+
+Brings back a hidden product as ACTIVE. No body. 422 if the product is not deleted. Returns the product (same shape as `GET /products/{id}`, with `deleted: null`).
+
+**Path parameters**
+
+| Name | Type | Description |
+|---|---|---|
+| `id` | string (uuid) |  |
+
+**Responses:** 200 OK · 401 Not authenticated, or token expired / revoked · 403 Forbidden (missing permission, CSRF rejected, account disabled/locked) · 404 Not found · 422 Business rule violated
 
 #### POST /products/{id}/photos — Upload photos
 
@@ -5685,6 +5735,52 @@ Content-Type: application/json
 ```
 
 *More examples in the full reference:* Error: already reversed  (as Admin)
+
+#### POST /stock-entries/{id}/delete — Delete an entry
+
+| | |
+|---|---|
+| **Auth** | Authorization: Bearer <accessToken> |
+| **Who can call** | Requires `inventory` = FULL |
+| **Idempotency-Key** | Required (header) |
+
+Shown as `actions.delete` on the entry. A draft that never got a number is removed for good with its files (`mode: "REMOVED"`). Anything else is hidden (`mode: "HIDDEN"`) and keeps its number, which is never reused: a pending entry is released first (stock reservations freed, status CANCELLED); a posted entry or a dispatched transfer is reversed first with the rules of Reverse (422 if stock would go negative, later entries depend on it, or a transfer was received) and its REV entry is hidden too. Hidden entries are left out of lists, dashboards, project and PO history and the stock movement report; `GET /stock-entries?deleted=true` (inventory FULL) lists them, and each has `deleted: { at, by, reason }`. On the stock card their movements stay (with `entry.deleted: true`) so the running balance adds up. Reversal entries can't be deleted: delete the original.
+
+**Path parameters**
+
+| Name | Type | Description |
+|---|---|---|
+| `id` | string (uuid) |  |
+
+**Request body (application/json)**
+
+| Field | Type | Req. | Description |
+|---|---|---|---|
+| `reason` | string | For numbered entries | 3–500 chars. Not needed for a draft without a number. |
+
+**Responses:** 200 OK · 400 Validation error · 401 Not authenticated, or token expired / revoked · 403 Forbidden (missing permission, CSRF rejected, account disabled/locked) · 404 Not found · 409 Conflict (duplicate, idempotency key reuse) · 422 Business rule violated
+
+*Request*
+
+```http
+POST /api/v1/stock-entries/0f0e4b1a-6a57-4c4e-9a59-1f0f2f7a3c11/delete
+Authorization: Bearer <accessToken>
+Idempotency-Key: 6f1c2d3e-delete-1
+Content-Type: application/json
+
+{ "reason": "Entered twice" }
+```
+
+*Response*
+
+```http
+HTTP 200 OK
+Content-Type: application/json
+
+{
+  "data": { "mode": "HIDDEN", "number": "GRN-L-2026-27-0001" }
+}
+```
 
 #### POST /stock-entries/{id}/receive — Receive a dispatched transfer
 

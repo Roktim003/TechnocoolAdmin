@@ -125,7 +125,7 @@ export const dashboardQueries: DashboardQueries = {
   recentActivity: (ids, limit) =>
     readOnly(async (db) => {
       const rows = await db.stockEntry.findMany({
-        where: { postedAt: { not: null }, status: { in: ["POSTED", "DISPATCHED", "RECEIVED", "REVERSED"] }, OR: [{ warehouseId: { in: ids } }, { toWarehouseId: { in: ids } }] },
+        where: { postedAt: { not: null }, deletedAt: null, status: { in: ["POSTED", "DISPATCHED", "RECEIVED", "REVERSED"] }, OR: [{ warehouseId: { in: ids } }, { toWarehouseId: { in: ids } }] },
         orderBy: { postedAt: "desc" },
         take: limit,
         select: { id: true, number: true, draftRef: true, type: true, postedAt: true, warehouse: { select: { code: true } }, toWarehouse: { select: { code: true } }, createdBy: { select: { name: true } } },
@@ -169,7 +169,7 @@ export const dashboardQueries: DashboardQueries = {
 
   myEntries: (userId, limit) =>
     readOnly(async (db) => {
-      const rows = await db.stockEntry.findMany({ where: { createdById: userId, status: { not: "DRAFT" } }, orderBy: { updatedAt: "desc" }, take: limit, select: { id: true, number: true, draftRef: true, type: true, status: true, entryDate: true } });
+      const rows = await db.stockEntry.findMany({ where: { createdById: userId, deletedAt: null, status: { not: "DRAFT" } }, orderBy: { updatedAt: "desc" }, take: limit, select: { id: true, number: true, draftRef: true, type: true, status: true, entryDate: true } });
       return rows.map((r) => ({ id: r.id, number: r.number ?? r.draftRef, typeLabel: ENTRY_TYPE_META[r.type as EntryType].label, status: r.status, date: r.entryDate.toISOString().slice(0, 10) }));
     }),
 

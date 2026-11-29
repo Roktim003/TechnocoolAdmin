@@ -170,7 +170,7 @@ export const RoleSchema = z
     id: z.string().uuid(),
     name: z.string(),
     description: z.string().nullable(),
-    isLocked: z.boolean().openapi({ description: "True for the built-in Admin role" }),
+    isLocked: z.boolean().openapi({ description: "True for the built-in full-access roles (Admin, Accounts): always FULL with every flag; can't be edited or deleted" }),
     permissions: PermissionMapSchema,
     flags: FlagsSchema,
     userCount: z.number().int(),

@@ -41,7 +41,7 @@ describe("sensitive fields are removed from API responses", () => {
   });
 
   it("Accounts (cost + profit, no margin) loses margin and contract value", async () => {
-    const res = await call(probe, "GET", "/probe", { token: await tokenFor("Accounts") });
+    const res = await call(probe, "GET", "/probe", { token: await tokenFor("Finance") });
     expect(res.body.data).toMatchObject({ unitCost: 61_000, profit: 24_000 });
     expect(res.body.data).not.toHaveProperty("margin");
     expect(res.body.data).not.toHaveProperty("contractValue");

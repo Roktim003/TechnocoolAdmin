@@ -14,5 +14,6 @@ export async function catalogAccess(): Promise<CatalogCaps | null> {
     canAddOpeningStock: hasPermission(principal, "inventory", "FULL") && principal.flags.seeCost,
     canSeeStock: hasPermission(principal, "inventory", "VIEW"),
     canAddStock: hasPermission(principal, "inventory", "CREATE"),
+    canCreateSupplier: hasPermission(principal, "purchasing", "FULL"),
   };
 }

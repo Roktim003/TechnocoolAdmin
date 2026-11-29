@@ -192,7 +192,7 @@ describe("overhead permissions", () => {
 
   it("Accounts and Admin can (Accounts with projects VIEW only)", async () => {
     const { pr } = await costedProject();
-    const acc = await userToken(token, "Accounts", ["A", "B"]);
+    const acc = await userToken(token, "Finance", ["A", "B"]);
     const c = await addCost(pr.id, { category: "ESTABLISHMENT", amount: "700" }, acc.token);
     expect(c.status).toBe(201);
     expect((await editCost(pr.id, c.body.data.id, { amount: "750", reason: "Revised share" }, acc.token)).status).toBe(200);
@@ -223,7 +223,7 @@ describe("overhead permissions", () => {
     const m = await call(matrixRoute.GET, "GET", "/roles/matrix", { token });
     expect(m.body.data.modules.find((x: any) => x.key === "overheads")).toMatchObject({ key: "overheads", label: "Overheads" });
     const byName = Object.fromEntries(m.body.data.roles.map((r: any) => [r.name, r.permissions.overheads]));
-    expect(byName).toEqual({ Admin: "FULL", Accounts: "FULL", Manager: "NONE", "Store Manager": "NONE" });
+    expect(byName).toEqual({ Admin: "FULL", Accounts: "FULL", Manager: "NONE", "Store Manager": "NONE", Finance: "FULL" });
     const doc = await openapiRoute.GET().json();
     for (const p of ["/warehouse-costs", "/warehouse-costs/{id}", "/warehouse-costs/{id}/void", "/warehouse-costs/{id}/history", "/warehouse-costs/{id}/attachments", "/warehouse-costs/summary", "/projects/{id}/costs/{costId}", "/projects/{id}/costs/{costId}/history"]) {
       expect(doc.paths[p], p).toBeDefined();
@@ -308,7 +308,7 @@ describe("warehouse costs register", () => {
     expect(ok.body.data).toMatchObject({ month: `${m}-01`, scope: "WAREHOUSE", warehouse: { id: A }, category: "HOLDING", amount: "1000000.50" });
     expect(ok.body.data.warnings.map((w: any) => w.code)).toEqual(["OVERHEAD_LARGE_AMOUNT"]);
     // A warehouse outside the user's scope.
-    const accA = await userToken(token, "Accounts", ["A"]);
+    const accA = await userToken(token, "Finance", ["A"]);
     expect((await addWc({ scope: "WAREHOUSE", warehouseId: B, category: "HOLDING", month: m }, accA.token)).status).toBe(403);
   });
 

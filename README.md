@@ -156,7 +156,7 @@ src/
 
 ## RBAC
 
-Modules `dashboard, catalog, inventory, purchasing, projects, reports, users, overheads`, each with a level `NONE < VIEW < CREATE < APPROVE < FULL`. Roles also carry three flags: `seeCost`, `seeProfit`, `seeMargin`. Each user is scoped to one or more warehouses. Permissions live in PostgreSQL and are cached in Redis; the cache is invalidated whenever a role or user changes, so edits apply on the user's next request. Admin is locked: always FULL with every flag, and cannot be edited or deleted.
+Modules `dashboard, catalog, inventory, purchasing, projects, reports, users, overheads`, each with a level `NONE < VIEW < CREATE < APPROVE < FULL`. Roles also carry three flags: `seeCost`, `seeProfit`, `seeMargin`. Each user is scoped to one or more warehouses. Permissions live in PostgreSQL and are cached in Redis; the cache is invalidated whenever a role or user changes, so edits apply on the user's next request. **Admin and Accounts are locked full-access roles:** always FULL in every module with every flag, including the admin-only actions, and they can't be edited or deleted. The seed re-applies this on every start and clears their cached permissions. (Accounts used to be a limited finance role; integration tests use a test-only **Finance** role with those old limits, see `tests/helpers/db.ts`.)
 
 ## Product catalog (Module 1)
 
@@ -166,13 +166,14 @@ The master list of everything the company stocks. Each product belongs to a **ca
 |---|---|
 | VIEW | list and view products, catalogs, categories, units, photos and history |
 | CREATE | add products, and manage photos of products they created |
-| FULL | edit, discontinue / reactivate, manage catalogs / categories / units, import, export |
+| FULL | edit, discontinue / reactivate, delete / restore, manage catalogs / categories / units, import, export |
 
-Seeded: Admin FULL; Accounts, Manager, Store Manager VIEW.
+Seeded: Admin and Accounts FULL; Manager, Store Manager VIEW.
 
 Rules:
 - **Code / SKU** is stored upper-case, must match `^[A-Z0-9][A-Z0-9-]{1,30}$`, is unique, and **can never change** (`PATCH` with a different code → 422 `CODE_IMMUTABLE`). Barcodes are unique when present.
-- Products are **never deleted**. Set them DISCONTINUED: they stay in history, and later modules won't let you pick them.
+- Usually set a product DISCONTINUED: it stays in history, and later modules won't let you pick it.
+- **Delete** (catalog FULL, `DELETE /products/:id`): a product no record uses (no entry line, movement, serial, count line, PO line, reservation) is removed for good with its photos. A product that records use is **hidden** instead: `deletedAt` / `deletedById` set and DISCONTINUED, left out of lists, exports, stock levels, count sheets, report lookups and by-code / by-barcode (404); its page still opens with a "deleted" banner. Refused while it has stock on hand, reserved or in transit. `?deleted=true` lists hidden products (FULL only); `POST /products/:id/restore` makes one ACTIVE again. Codes are never reused.
 - A catalog or category with products can't be deleted (422); deactivate it instead. Inactive catalogs, categories and units can't be chosen for new or changed products (422).
 - **`purchaseCost` is sensitive.** It is stripped from every API response (lists, detail, history, export, template) unless the role has `seeCost`, and roles without `seeCost` can't set it (their new products start at 0). Selling price is visible to everyone with VIEW.
 - Money is `Decimal(14,2)` in PostgreSQL and a decimal string (`"85000.00"`) in the API, never a JS float.
@@ -182,7 +183,7 @@ Rules:
 
 Endpoints (all under `/api/v1`; details in Swagger):
 - `catalogs`, `categories`, `units`: list, create, update; catalogs and categories can also be deleted when unused.
-- `products`: list with `q`, `catalogId`, `categoryId`, `status`, `source`, `trackSerial` and sort `name|code|createdAt|sellingPrice`; `products/:id`, `/discontinue`, `/reactivate`, `/history`; `products/by-code/:code`, `products/by-barcode/:barcode`, `products/check-code?code=`.
+- `products`: list with `q`, `catalogId`, `categoryId`, `status`, `source`, `trackSerial` and sort `name|code|createdAt|sellingPrice`; `products/:id` (GET, PATCH, DELETE), `/discontinue`, `/reactivate`, `/restore`, `/history`; `products/by-code/:code`, `products/by-barcode/:barcode`, `products/check-code?code=`.
 - Photos: `POST products/:id/photos` (multipart `file`; JPG / PNG / WebP checked by content; ≤ 5 MB each; ≤ 10 per product), `PATCH|DELETE products/:id/photos/:photoId` (`isPrimary`, `sortOrder`), `GET products/:id/photos/:photoId/file?variant=thumb`.
 - Import / export: `products/import/template`, `POST products/import` (multipart `file` + `mode=validate|commit`, returns a `jobId`), `products/import/:jobId`, `products/export` (same filters as the list).
 
@@ -227,6 +228,7 @@ Numbers are `{PREFIX}-{FY}-{0001}` where FY runs July–June (`2627` = Jul 2026 
 - **Who posts directly** (`canPostDirectly` in `inventory/domain/rules.ts`): with the inventory setting **Stock entries need approval** off (the default), everyone with inventory ≥ CREATE posts their entries straight away, except GRNs whose cost they can't see (GRN Imported, GRN Local without a PO), which still go to an approver. With it on, only inventory **FULL** (Admin) posts directly; others **submit** for verification. Only FULL posts someone else's draft. Submitting an outgoing entry or transfer **reserves** the stock (and serials), so `available = on hand − reserved`.
 - An approver needs inventory **APPROVE**, the entry's warehouse in scope, and must not be the creator. **Reject** needs a reason and releases the reservation; the creator can edit and resubmit. The creator (or FULL) can **cancel**.
 - **Reverse** (FULL, reason required) creates a `REV` entry that undoes stock and cost exactly. It is refused if stock would go negative, if serials have moved on, or if other entries depend on it (e.g. a received transfer, or returns against an issue).
+- **Delete** (FULL, `POST /stock-entries/:id/delete`, `actions.delete`): a draft that never got a number is removed for good with its files. Anything else needs a reason (3–500) and is **hidden** (`deletedAt`, `deletedById`, `deleteReason`), keeping its number (never reused): a pending entry is released (CANCELLED); a posted entry or dispatched transfer is reversed first with the Reverse rules, and its `REV` entry is hidden too. Hidden entries are left out of entry lists, the dashboard, project and PO history, the stock movement report and aging; `?deleted=true` lists them (FULL only). Their movements stay on the stock card, flagged `entry.deleted`, because `StockMovement` is append-only and the running balance must add up (the entry and its reversal cancel out). REVERSAL entries and received transfers can't be deleted.
 - Setting `adminWriteOffNeedsApproval`: when on, even Admin's write-offs need verification.
 - **Transfers:** dispatch moves stock into `StockInTransit`; the destination receives. A shortfall is booked to DAMAGED stock at the destination with a PENDING write-off (`reason = "Transfer shortage"`).
 - **DAMAGED** stock can only be written off or returned to the supplier. Issues need a PLANNING / RUNNING project; returns are refused for CLOSED projects.
@@ -241,7 +243,7 @@ Numbers are `{PREFIX}-{FY}-{0001}` where FY runs July–June (`2627` = Jul 2026 
 | APPROVE | approve / reject other people's entries |
 | FULL | post directly, opening stock, reverse, masters, inventory settings |
 
-Seeded: Admin FULL; Accounts and Manager APPROVE; Store Manager CREATE.
+Seeded: Admin and Accounts FULL; Manager APPROVE; Store Manager CREATE.
 
 Endpoints (under `/api/v1`, details in Swagger):
 - `stock-entries` (list with `type`, `status`, `warehouseId`, party, `productId`, dates, `awaitingMyApproval`, `awaitingMyReceipt`), `POST stock-entries` (`action: draft|submit|post`), `POST stock-entries/calculate`, `GET|PATCH stock-entries/:id`, `POST stock-entries/:id/{submit,post,approve,reject,cancel,reverse,receive}`.
@@ -353,7 +355,7 @@ Code: `src/modules/purchasing` (domain / application / infrastructure / interfac
 - **Amend** (approver; APPROVED / SENT / PARTLY_RECEIVED): change quantities, prices, lines, expected date, rate / discount / VAT with a reason. The previous version is saved as a `PurchaseOrderRevision` (snapshot + list of changes; price changes are hidden from roles without `seeCost`). A line can't go below received + pending receipt (`422 AMEND_BELOW_RECEIVED`). The status is recalculated.
 - **Overdue**: expected delivery date before today and still APPROVED / SENT / PARTLY_RECEIVED. Flagged in lists and on the PO, listed under *Overdue*, and emailed in a **daily 09:00 (Asia/Dhaka) digest** to purchasing ≥ CREATE users of the delivery warehouse.
 - **Prices are costs**: unit prices, amounts and totals are only returned to roles with `seeCost` (`totalBdt`, `unitPriceBdt`, `totalOrderedBdt` are also in the global sensitive-field list). The price history (`/products/:id/price-history`, `/suppliers/:id/price-history`, the product page's *Price history* tab) needs `seeCost`.
-- Seed permissions: Admin FULL, Manager CREATE, Accounts VIEW, Store Manager NONE.
+- Seed permissions: Admin and Accounts FULL, Manager CREATE, Store Manager NONE.
 
 ### Receiving goods against a PO (GRN link)
 

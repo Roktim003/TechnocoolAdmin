@@ -21,9 +21,11 @@ interface Props {
   caps: CatalogCaps;
   initialCatalogId: string | null;
   initialQuery: string;
+  /** Code of a product just removed for good (shows a notice). */
+  removedCode?: string | null;
 }
 
-export function CatalogBrowser({ caps, initialCatalogId, initialQuery }: Props) {
+export function CatalogBrowser({ caps, initialCatalogId, initialQuery, removedCode }: Props) {
   const router = useRouter();
   const [catalogs, setCatalogs] = useState<CatalogDto[] | null>(null);
   const [categories, setCategories] = useState<CategoryDto[]>([]);
@@ -43,6 +45,11 @@ export function CatalogBrowser({ caps, initialCatalogId, initialQuery }: Props) 
   const [newCatalogError, setNewCatalogError] = useState<string | undefined>();
   const [newCatalogAttempt, setNewCatalogAttempt] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [removed, setRemoved] = useState(removedCode ?? null);
+
+  useEffect(() => {
+    if (removedCode) window.history.replaceState(null, "", "/catalog");
+  }, [removedCode]);
 
   const loadCatalogs = useCallback(async () => {
     const list = (await api<{ data: CatalogDto[] }>("/catalogs")).data;
@@ -67,13 +74,16 @@ export function CatalogBrowser({ caps, initialCatalogId, initialQuery }: Props) 
     return () => clearTimeout(t);
   }, [q]);
 
-  const filters = { catalogId: catalogId ?? undefined, q: debouncedQ, categoryId, status, source };
+  // "Deleted" in the status filter (catalog FULL only) lists the hidden products instead.
+  const deletedView = status === "DELETED";
+  const statusQuery = { status: deletedView ? undefined : status, deleted: deletedView ? "true" : undefined };
+  const filters = { catalogId: catalogId ?? undefined, q: debouncedQ, categoryId, ...statusQuery, source };
 
   const load = useCallback(async () => {
     if (!catalogId) return;
     setLoading(true);
     try {
-      setResult(await api<Page<ProductSummaryDto>>("/products", { query: { page, pageSize, sort: "name", catalogId, q: debouncedQ, categoryId, status, source } }));
+      setResult(await api<Page<ProductSummaryDto>>("/products", { query: { page, pageSize, sort: "name", catalogId, q: debouncedQ, categoryId, status: status === "DELETED" ? undefined : status, deleted: status === "DELETED" ? "true" : undefined, source } }));
       setError(null);
     } catch (err) {
       setError(errorMessage(err));
@@ -150,11 +160,16 @@ export function CatalogBrowser({ caps, initialCatalogId, initialQuery }: Props) 
     { key: "unit", header: "Unit", render: (p) => p.unit.code },
     { key: "price", header: "Selling price", align: "end", render: (p) => <span className={styles.money}>{formatMoney(p.sellingPrice)}</span> },
     ...(caps.seeCost ? [{ key: "cost", header: "Purchase cost", align: "end" as const, render: (p: ProductSummaryDto) => <span className={styles.money}>{formatMoney(p.purchaseCost)}</span> }] : []),
-    { key: "status", header: "Status", render: (p) => <Tag kind={p.status === "ACTIVE" ? "green" : "gray"}>{STATUS_LABEL[p.status]}</Tag> },
+    { key: "status", header: "Status", render: (p) => (p.deleted ? <Tag kind="red">Deleted</Tag> : <Tag kind={p.status === "ACTIVE" ? "green" : "gray"}>{STATUS_LABEL[p.status]}</Tag>) },
   ];
 
   return (
     <>
+      {removed ? (
+        <Notification kind="success" title="Product deleted" onClose={() => setRemoved(null)} className={styles.notice}>
+          {removed} was not used by any record, so it was removed for good.
+        </Notification>
+      ) : null}
       {error ? (
         <Notification kind="error" title="Something went wrong" onClose={() => setError(null)} className={styles.notice}>
           {error}
@@ -256,6 +271,7 @@ export function CatalogBrowser({ caps, initialCatalogId, initialQuery }: Props) 
               <option value="">All statuses</option>
               <option value="ACTIVE">Active</option>
               <option value="DISCONTINUED">Discontinued</option>
+              {caps.canManage ? <option value="DELETED">Deleted</option> : null}
             </SelectField>
             <SelectField
               label="Source"

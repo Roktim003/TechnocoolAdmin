@@ -91,7 +91,7 @@ export function EntryDetail({ caps, initial, saved }: { caps: StockCaps; initial
   // A server error on a document field disappears once the details are edited.
   useEffect(() => setDocErrors({}), [docDraft]);
   const [busy, setBusy] = useState<string | null>(null);
-  const [modal, setModal] = useState<"reject" | "reverse" | "cancel" | null>(null);
+  const [modal, setModal] = useState<"reject" | "reverse" | "cancel" | "delete" | null>(null);
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState<string | undefined>();
   const [reasonAttempt, setReasonAttempt] = useState(false);
@@ -177,6 +177,45 @@ export function EntryDetail({ caps, initial, saved }: { caps: StockCaps; initial
       keyRef.current = newKey();
       setBusy(null);
     }
+  }
+
+  /** Delete: a draft without a number is removed (after a confirmation); anything else needs a reason and is hidden. */
+  async function removeEntry(withReason?: string) {
+    setBusy("delete");
+    try {
+      const { data } = await api<{ data: { mode: "REMOVED" | "HIDDEN"; number: string } }>(`/stock-entries/${e.id}/delete`, {
+        method: "POST",
+        body: withReason ? { reason: withReason } : {},
+        headers: { "Idempotency-Key": keyRef.current },
+      });
+      if (data.mode === "REMOVED") {
+        router.push("/stock?tab=entries");
+        return;
+      }
+      setE((await api<{ data: EntryDetailDto }>(`/stock-entries/${e.id}`)).data);
+      setModal(null);
+      setReason("");
+      setNotice({ kind: "success", title: "Entry deleted", message: e.status === "POSTED" || e.status === "DISPATCHED" ? "Its stock and cost were reversed first. It is hidden from lists; its number is not reused." : "It is hidden from lists; its number is not reused." });
+      router.refresh();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 400 && err.fieldErrors().reason) setReasonError(err.fieldErrors().reason);
+      else {
+        setModal(null);
+        setNotice({ kind: "error", title: "Could not delete the entry", message: errorMessage(err) });
+      }
+    } finally {
+      keyRef.current = newKey();
+      setBusy(null);
+    }
+  }
+
+  async function startDelete() {
+    if (!e.number && (e.status === "DRAFT" || e.status === "CANCELLED")) {
+      const ok = await confirmDialog({ title: `Delete ${e.displayNumber}?`, message: "This draft never got a number. It is removed for good with its files.", confirmText: "Delete draft", cancelText: "Keep draft", danger: true });
+      if (ok) await removeEntry();
+      return;
+    }
+    setModal("delete");
   }
 
   /** Opens the PDF viewer; it shows a loader while the worker renders the document. */
@@ -379,6 +418,11 @@ export function EntryDetail({ caps, initial, saved }: { caps: StockCaps; initial
               Reverse
             </Button>
           ) : null}
+          {x.delete ? (
+            <Button kind="danger" onClick={() => void startDelete()} disabled={!!busy}>
+              Delete
+            </Button>
+          ) : null}
           {e.status !== "DRAFT"
             ? allowedKinds(e.type).map((k) => (
                 <Button key={k} kind="secondary" onClick={() => print(k)} disabled={!!pdf}>
@@ -404,7 +448,14 @@ export function EntryDetail({ caps, initial, saved }: { caps: StockCaps; initial
             {x.edit ? " — edit it and submit again." : ""}
           </Notification>
         ) : null}
-        {e.status === "REVERSED" ? (
+        {e.deleted ? (
+          <Notification kind="warning" title="This entry is deleted">
+            Deleted {formatDateTime(e.deleted.at)}
+            {e.deleted.by ? ` by ${e.deleted.by.name}` : ""}
+            {e.deleted.reason ? `: ${e.deleted.reason}` : ""}. It is hidden from lists and reports; its number is not reused.
+          </Notification>
+        ) : null}
+        {e.status === "REVERSED" && !e.deleted ? (
           <Notification kind="info" title="Reversed">
             {e.reversalReason}
             {e.reversedBy ? (
@@ -802,6 +853,33 @@ export function EntryDetail({ caps, initial, saved }: { caps: StockCaps; initial
         {reasonAttempt && reasonProblem ? <FormProblems problems={{ reason: reasonProblem }} labels={{ reason: "Reason" }} title="1 thing to fix before reversing" /> : null}
         <p style={{ marginBottom: "var(--space-5)" }}>
           A reversal entry undoes this entry&apos;s stock and cost exactly. It&apos;s refused if stock would go negative or if serial numbers have moved since. This can&apos;t be undone.
+        </p>
+        <TextAreaField label="Reason" rows={3} value={reason} onChange={(ev) => (setReason(ev.target.value), setReasonError(undefined))} error={shownReasonError} helper="3–500 characters." required />
+      </Modal>
+
+      <Modal
+        open={modal === "delete"}
+        title="Delete entry"
+        label={e.displayNumber}
+        primaryText="Delete entry"
+        primaryKind="danger"
+        submitting={busy === "delete"}
+        onClose={closeReason}
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          setReasonAttempt(true);
+          if (reasonProblem) return;
+          void removeEntry(reason.trim());
+        }}
+      >
+        {reasonAttempt && reasonProblem ? <FormProblems problems={{ reason: reasonProblem }} labels={{ reason: "Reason" }} title="1 thing to fix before deleting" /> : null}
+        <p style={{ marginBottom: "var(--space-5)" }}>
+          {e.status === "POSTED" || e.status === "DISPATCHED"
+            ? "Its stock and cost are reversed first (refused if stock would go negative or later entries depend on it). "
+            : e.status === "PENDING"
+              ? "Any reserved stock is released. "
+              : ""}
+          The entry is then hidden from lists and reports. Its number is not reused, and Admins can still find it under the Deleted filter.
         </p>
         <TextAreaField label="Reason" rows={3} value={reason} onChange={(ev) => (setReason(ev.target.value), setReasonError(undefined))} error={shownReasonError} helper="3–500 characters." required />
       </Modal>

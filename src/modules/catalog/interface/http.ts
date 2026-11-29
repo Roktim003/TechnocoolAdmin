@@ -1,4 +1,4 @@
-import { NotFoundError, ValidationError } from "@/shared/errors/app-error";
+import { ForbiddenError, NotFoundError, ValidationError } from "@/shared/errors/app-error";
 import { authedRoute, type AuthedContext, type BaseContext } from "@/shared/http/route";
 import { pageMeta, listQuerySchema } from "@/shared/pagination/list-query";
 import { UuidSchema } from "@/shared/validation/zod";
@@ -75,6 +75,7 @@ const HistoryQuerySchema = listQuerySchema({ sortFields: ["createdAt"], defaultS
 export const productHandlers = {
   list: authedRoute(VIEW, async (ctx) => {
     const query = ctx.query(ProductListQuerySchema);
+    if (query.filters.deleted && ctx.principal.permissions.catalog !== "FULL") throw new ForbiddenError("Only roles with full Catalog access can see deleted products.");
     const { items, total } = await catalog().products.list(query);
     return { data: items.map(toProductSummaryDto), meta: pageMeta(total, query.page, query.pageSize) };
   }),
@@ -96,6 +97,11 @@ export const productHandlers = {
   discontinue: authedRoute<IdParams>(FULL, async (ctx) => ({ data: toProductDto(await catalog().products.discontinue(actor(ctx), id(ctx, "Product"))) })),
 
   reactivate: authedRoute<IdParams>(FULL, async (ctx) => ({ data: toProductDto(await catalog().products.reactivate(actor(ctx), id(ctx, "Product"))) })),
+
+  /** Never used: removed for good. Used by records: hidden (and discontinued); refused while it holds stock. */
+  remove: authedRoute<IdParams>(FULL, async (ctx) => ({ data: await catalog().products.remove(actor(ctx), id(ctx, "Product")) })),
+
+  restore: authedRoute<IdParams>(FULL, async (ctx) => ({ data: toProductDto(await catalog().products.restore(actor(ctx), id(ctx, "Product"))) })),
 
   byCode: authedRoute<{ code: string }>(VIEW, async (ctx) => ({ data: toProductDto(await catalog().products.getByCode(decodeURIComponent(ctx.params.code))) })),
 

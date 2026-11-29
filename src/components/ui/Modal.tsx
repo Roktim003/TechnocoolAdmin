@@ -64,6 +64,8 @@ export function Modal({ open, title, label, onClose, children, primaryText = "Sa
         className={`${styles.modal} ${styles[size]}`}
         onSubmit={(e) => {
           e.preventDefault();
+          // React events bubble along the component tree: a window opened from inside another form must not submit it too.
+          e.stopPropagation();
           onSubmit?.(e);
         }}
         noValidate

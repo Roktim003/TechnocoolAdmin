@@ -17,7 +17,7 @@ import {
   ImportShipmentSchema,
   LandedCostSchema,
   MovementListQuerySchema,
-  ReasonSchema,
+  DeleteEntrySchema, ReasonSchema,
   ReceiveSchema,
   RemoveAttachmentSchema,
   SerialListQuerySchema,
@@ -158,6 +158,13 @@ export const entryHandlers = {
   cancel: authedRoute<IdParams>(CREATE, async (ctx) => {
     const a = actorOf(ctx);
     return { data: await entryDto(await inventory().entries.cancel(a, id(ctx)), a) };
+  }),
+
+  /** Delete: a draft without a number is removed; anything else is hidden (a posted one is reversed first). */
+  remove: authedRoute<IdParams>(STOCK("FULL"), async (ctx) => {
+    const entryId = id(ctx);
+    const { reason } = await optionalBody(ctx, DeleteEntrySchema);
+    return { data: await inventory().entries.remove(actorOf(ctx), entryId, reason) };
   }),
 
   reverse: authedRoute<IdParams>(STOCK("FULL"), async (ctx) => {

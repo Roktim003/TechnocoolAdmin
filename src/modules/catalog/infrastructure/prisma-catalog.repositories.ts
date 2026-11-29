@@ -22,7 +22,8 @@ const qty = (v: Prisma.Decimal | null) => (v === null ? null : v.toString());
 
 /* ─────────────── catalogs / categories / units ─────────────── */
 
-const withCount = { _count: { select: { products: true } } } as const;
+/** Counts live products only: deleted (hidden) ones are left out of the cards and lists. */
+const withCount = { _count: { select: { products: { where: { deletedAt: null } } } } } as const;
 
 function catalogRepository(db: Db): CatalogRepository {
   const map = ({ _count, nameKey: _k, ...c }: Prisma.CatalogGetPayload<{ include: typeof withCount }>) => ({ ...c, productCount: _count.products });
@@ -49,6 +50,9 @@ function catalogRepository(db: Db): CatalogRepository {
     },
     async delete(id) {
       await db.catalog.delete({ where: { id } });
+    },
+    deletedProductCount(id) {
+      return db.product.count({ where: { catalogId: id, deletedAt: { not: null } } });
     },
     async nextSortOrder() {
       // The default "Other" brand stays last: new brands go after the real ones.
@@ -84,6 +88,9 @@ function categoryRepository(db: Db): CategoryRepository {
     async delete(id) {
       await db.category.delete({ where: { id } });
     },
+    deletedProductCount(id) {
+      return db.product.count({ where: { categoryId: id, deletedAt: { not: null } } });
+    },
   };
 }
 
@@ -110,13 +117,14 @@ const productInclude = {
   defaultSupplier: { select: { id: true, name: true } },
   createdBy: { select: { id: true, name: true } },
   updatedBy: { select: { id: true, name: true } },
+  deletedBy: { select: { id: true, name: true } },
   photos: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
 } satisfies Prisma.ProductInclude;
 
 type ProductRow = Prisma.ProductGetPayload<{ include: typeof productInclude }>;
 
 function toProduct(row: ProductRow): Product {
-  const { createdById: _c, updatedById: _u, ...rest } = row;
+  const { createdById: _c, updatedById: _u, deletedById: _d, ...rest } = row;
   return {
     ...rest,
     purchaseCost: money(row.purchaseCost),
@@ -150,6 +158,7 @@ function productWhere(filters: ProductFilters, q?: string): Prisma.ProductWhereI
     ...(filters.status ? { status: filters.status } : {}),
     ...(filters.source ? { source: filters.source } : {}),
     ...(filters.trackSerial !== undefined ? { trackSerial: filters.trackSerial } : {}),
+    deletedAt: filters.deleted ? { not: null } : null,
     ...(q
       ? {
           OR: [
@@ -169,12 +178,13 @@ function productRepository(db: Db): ProductRepository {
       const r = await db.product.findUnique({ where: { id }, include: productInclude });
       return r ? toProduct(r) : null;
     },
+    // Scanning / typing a code finds only products that aren't deleted.
     async findByCode(code) {
-      const r = await db.product.findUnique({ where: { code }, include: productInclude });
+      const r = await db.product.findFirst({ where: { code, deletedAt: null }, include: productInclude });
       return r ? toProduct(r) : null;
     },
     async findByBarcode(barcode) {
-      const r = await db.product.findUnique({ where: { barcode }, include: productInclude });
+      const r = await db.product.findFirst({ where: { barcode, deletedAt: null }, include: productInclude });
       return r ? toProduct(r) : null;
     },
     async codeExists(code) {
@@ -215,6 +225,46 @@ function productRepository(db: Db): ProductRepository {
         await db.product.update({
           where: { id },
           data: { status, discontinuedAt: status === "DISCONTINUED" ? new Date() : null, updatedById: actorId },
+          include: productInclude,
+        }),
+      );
+    },
+    async usage(id) {
+      const where = { productId: id };
+      const [lines, moves, serials, countLines, poLines, reservations, transit, balances] = await Promise.all([
+        db.stockEntryLine.count({ where }),
+        db.stockMovement.count({ where }),
+        db.serialNumber.count({ where }),
+        db.stockCountLine.count({ where }),
+        db.purchaseOrderLine.count({ where }),
+        db.stockReservation.count({ where }),
+        db.stockInTransit.count({ where: { productId: id, qty: { gt: 0 } } }),
+        db.stockBalance.findMany({ where, select: { qtyOnHand: true, qtyReserved: true } }),
+      ]);
+      return {
+        used: lines + moves + serials + countLines + poLines + reservations > 0 || transit > 0,
+        onHand: balances.some((b) => !b.qtyOnHand.isZero()),
+        reserved: reservations > 0 || balances.some((b) => !b.qtyReserved.isZero()),
+        inTransit: transit > 0,
+      };
+    },
+    async removeUnused(id) {
+      const photos = await db.productPhoto.findMany({ where: { productId: id }, select: { storageKey: true, thumbnailKey: true } });
+      await db.productPhoto.deleteMany({ where: { productId: id } });
+      await db.productCost.deleteMany({ where: { productId: id } });
+      await db.stockBalance.deleteMany({ where: { productId: id } });
+      await db.stockInTransit.deleteMany({ where: { productId: id } });
+      await db.product.delete({ where: { id } });
+      return { fileKeys: photos.flatMap((p) => [p.storageKey, p.thumbnailKey]) };
+    },
+    async setDeleted(id, deletedById, actorId) {
+      const now = new Date();
+      return toProduct(
+        await db.product.update({
+          where: { id },
+          data: deletedById
+            ? { deletedAt: now, deletedById, status: "DISCONTINUED", discontinuedAt: now, updatedById: actorId }
+            : { deletedAt: null, deletedById: null, status: "ACTIVE", discontinuedAt: null, updatedById: actorId },
           include: productInclude,
         }),
       );

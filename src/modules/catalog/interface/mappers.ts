@@ -44,6 +44,7 @@ export function toProductSummaryDto(p: Product): ProductSummaryDto {
     barcode: p.barcode,
     thumbnailUrl: primary ? photoUrl(p.id, primary.id, "thumb") : null,
     updatedAt: iso(p.updatedAt),
+    deleted: p.deletedAt ? { at: iso(p.deletedAt), by: p.deletedBy } : null,
   };
 }
 

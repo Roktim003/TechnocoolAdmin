@@ -58,7 +58,8 @@ export function EntryList({ caps, warehouses, mode, onCount, initialStatus = "",
     setLoading(true);
     try {
       const r = await api<Page<EntryDetailDto>>("/stock-entries", {
-        query: { page, pageSize, q: debouncedQ, type, status: mode === "pending" ? undefined : status, createdById: mode === "all" && mine ? caps.userId : undefined, warehouseId, dateFrom, dateTo, ...(mode === "pending" ? { awaitingMyApproval: "true", sort: "createdAt" } : {}) },
+        query: { page, pageSize, q: debouncedQ, type, // "Deleted" (inventory FULL only) lists the deleted entries instead.
+          status: mode === "pending" || status === "DELETED" ? undefined : status, deleted: mode === "all" && status === "DELETED" ? "true" : undefined, createdById: mode === "all" && mine ? caps.userId : undefined, warehouseId, dateFrom, dateTo, ...(mode === "pending" ? { awaitingMyApproval: "true", sort: "createdAt" } : {}) },
       });
       setResult(r);
       if (mode === "pending") onCount?.(r.meta.total);
@@ -128,7 +129,7 @@ export function EntryList({ caps, warehouses, mode, onCount, initialStatus = "",
       align: "end",
       render: (e) => <span className={styles.num}>{e.type === "SALE" ? formatMoney(e.grandTotal) : caps.seeCost && e.costTotal !== undefined ? formatMoney(e.costTotal) : "—"}</span>,
     },
-    { key: "status", header: "Status", render: (e) => <Tag kind={STATUS_TAG[e.status]}>{STATUS_LABEL[e.status]}</Tag> },
+    { key: "status", header: "Status", render: (e) => (e.deleted ? <Tag kind="red">Deleted</Tag> : <Tag kind={STATUS_TAG[e.status]}>{STATUS_LABEL[e.status]}</Tag>) },
     { key: "by", header: "Created by", render: (e) => <span>{e.createdBy.name}</span> },
   ];
 
@@ -151,6 +152,7 @@ export function EntryList({ caps, warehouses, mode, onCount, initialStatus = "",
               {v}
             </option>
           ))}
+          {caps.canFull ? <option value="DELETED">Deleted</option> : null}
         </SelectField>
       ) : null}
       {mode === "all" ? (

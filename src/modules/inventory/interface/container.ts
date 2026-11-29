@@ -28,8 +28,8 @@ function build() {
   const uow = prismaInventoryUnitOfWork(prisma);
   const posting = new StockPostingService();
   const events = inventoryEvents;
-  const entries = new EntryService({ uow, posting, events });
   const files = storage();
+  const entries = new EntryService({ uow, posting, events, files });
   return {
     uow,
     posting,

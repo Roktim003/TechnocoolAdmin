@@ -77,7 +77,7 @@ export function prismaProjectQuery(db: Db): InventoryProjectQuery {
 
     async entries(projectId, page, filters = {}) {
       const where: Prisma.StockEntryWhereInput = {
-        AND: [projectEntryWhere(projectId), { status: filters.status ? (filters.status as EntryStatus) : { not: "DRAFT" } }, ...(filters.type ? [{ type: filters.type as EntryType }] : [])],
+        AND: [projectEntryWhere(projectId), { deletedAt: null }, { status: filters.status ? (filters.status as EntryStatus) : { not: "DRAFT" } }, ...(filters.type ? [{ type: filters.type as EntryType }] : [])],
       };
       const [items, total] = await Promise.all([
         db.stockEntry.findMany({

@@ -188,7 +188,7 @@ registry.registerPath({
   path: "/roles/{id}",
   tags: ["Roles"],
   summary: "Edit a role's name, permission levels and sensitive-data flags",
-  description: `${ADMIN} The Admin role is locked (422).`,
+  description: `${ADMIN} The full-access roles (Admin, Accounts) are locked (422).`,
   security: AUTHENTICATED,
   request: { params: IdParams, ...body(UpdateRoleSchema) },
   responses: { 200: json(dataOf(RoleSchema)), ...errors(400, 401, 403, 404, 409, 422) },

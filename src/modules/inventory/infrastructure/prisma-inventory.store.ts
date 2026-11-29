@@ -38,6 +38,7 @@ const entryInclude = {
   createdBy: { select: { id: true, name: true } },
   verifiedBy: { select: { id: true, name: true } },
   receivedByUser: { select: { id: true, name: true } },
+  deletedBy: { select: { id: true, name: true } },
   purchaseOrder: { select: { id: true, number: true } },
   lines: {
     orderBy: { lineNo: "asc" },
@@ -113,6 +114,9 @@ function toEntry(r: EntryRow, attachmentCount: number, docFileCounts: DocCounts 
     originalEntry: r.originalEntry,
     reversalOf: r.reversalOf,
     reversedBy: r.reversedBy,
+    deletedAt: r.deletedAt,
+    deletedBy: r.deletedBy,
+    deleteReason: r.deleteReason,
     relatedEntry: r.relatedEntry,
     relatedFrom: r.relatedFrom,
     referencedBy: r.referencedBy,
@@ -303,6 +307,8 @@ export function prismaInventoryStore(db: Db): InventoryStore {
     async listEntries(q, scope) {
       const f = q.filters as EntryFilters;
       const and: Prisma.StockEntryWhereInput[] = [{ OR: [{ warehouseId: { in: scope.warehouseIds } }, { toWarehouseId: { in: scope.warehouseIds } }] }];
+      // Deleted entries (and the hidden reversals of deleted posted ones) only on request.
+      and.push(f.deleted ? { deletedAt: { not: null } } : { deletedAt: null });
       if (f.type) and.push({ type: f.type as never });
       if (f.status) and.push({ status: f.status as never });
       if (f.warehouseId) and.push({ OR: [{ warehouseId: f.warehouseId }, { toWarehouseId: f.warehouseId }] });
@@ -373,6 +379,11 @@ export function prismaInventoryStore(db: Db): InventoryStore {
     },
     async updateEntry(id, data) {
       await db.stockEntry.update({ where: { id }, data: data as Prisma.StockEntryUncheckedUpdateInput });
+    },
+    async removeDraft(id) {
+      // Lines (and their serials), charges, the import shipment and reservations go with the entry (cascade).
+      await db.attachment.deleteMany({ where: { entityType: "StockEntry", entityId: id } });
+      await db.stockEntry.delete({ where: { id } });
     },
     async updateLine(lineId, data) {
       await db.stockEntryLine.update({ where: { id: lineId }, data });
@@ -503,7 +514,7 @@ export function prismaInventoryStore(db: Db): InventoryStore {
       const rows = await db.stockMovement.findMany({
         where: { entryId },
         orderBy: { seq: "asc" },
-        include: { entry: { select: { id: true, number: true, type: true } }, product: { select: { id: true, code: true, name: true } }, warehouse: { select: { id: true, code: true, name: true } } },
+        include: { entry: { select: { id: true, number: true, type: true, deletedAt: true } }, product: { select: { id: true, code: true, name: true } }, warehouse: { select: { id: true, code: true, name: true } } },
       });
       return rows.map(toMovement);
     },
@@ -540,7 +551,8 @@ export function prismaInventoryStore(db: Db): InventoryStore {
     async stockLevels(q, warehouseIds) {
       if (!warehouseIds.length) return { items: [], total: 0 };
       const f = q.filters;
-      const conds: Prisma.Sql[] = [Prisma.sql`TRUE`];
+      // Deleted products hold no stock and are left out.
+      const conds: Prisma.Sql[] = [Prisma.sql`p."deletedAt" IS NULL`];
       if (f.productId) conds.push(Prisma.sql`p.id = ${f.productId}::uuid`);
       if (f.catalogId) conds.push(Prisma.sql`p."catalogId" = ${f.catalogId}::uuid`);
       if (f.categoryId) conds.push(Prisma.sql`p."categoryId" = ${f.categoryId}::uuid`);
@@ -623,7 +635,7 @@ export function prismaInventoryStore(db: Db): InventoryStore {
           orderBy: { seq: dir },
           skip: q.skip,
           take: q.take,
-          include: { entry: { select: { id: true, number: true, type: true } }, product: { select: { id: true, code: true, name: true } }, warehouse: { select: { id: true, code: true, name: true } } },
+          include: { entry: { select: { id: true, number: true, type: true, deletedAt: true } }, product: { select: { id: true, code: true, name: true } }, warehouse: { select: { id: true, code: true, name: true } } },
         }),
         db.stockMovement.count({ where }),
       ]);
@@ -753,7 +765,7 @@ export function prismaInventoryStore(db: Db): InventoryStore {
 
 const serialSelect = { id: true, productId: true, serial: true, status: true, warehouseId: true, projectId: true, customerId: true, supplierId: true, reservedEntryId: true } as const;
 
-type MovementRow = Prisma.StockMovementGetPayload<{ include: { entry: { select: { id: true; number: true; type: true } }; product: { select: { id: true; code: true; name: true } }; warehouse: { select: { id: true; code: true; name: true } } } }>;
+type MovementRow = Prisma.StockMovementGetPayload<{ include: { entry: { select: { id: true; number: true; type: true; deletedAt: true } }; product: { select: { id: true; code: true; name: true } }; warehouse: { select: { id: true; code: true; name: true } } } }>;
 
 function toMovement(r: MovementRow): MovementRecord {
   return {

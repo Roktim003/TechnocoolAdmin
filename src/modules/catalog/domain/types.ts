@@ -88,6 +88,9 @@ export interface Product extends ProductFields {
   code: string;
   status: ProductStatus;
   discontinuedAt: Date | null;
+  /** Set when the product was deleted but kept because records use it (hidden from lists). */
+  deletedAt: Date | null;
+  deletedBy: { id: string; name: string } | null;
   createdAt: Date;
   updatedAt: Date;
   catalog: { id: string; name: string; isActive: boolean };

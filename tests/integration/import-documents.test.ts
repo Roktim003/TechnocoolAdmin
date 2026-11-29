@@ -172,7 +172,7 @@ describe("import documents and posting", () => {
     expect(await prisma.stockEntry.count()).toBe(0); // the whole create rolled back
 
     const store = await userToken(token, "Store Manager");
-    const accounts = await userToken(token, "Accounts");
+    const accounts = await userToken(token, "Finance");
     const e = (await createEntry(store.token, { action: "submit", ...(await importBody()) } as never)).body.data;
     expect(e.status).toBe("PENDING");
     expect(codes(await approve(e.id, accounts.token))).toContain("IMPORT_DOCS_MISSING");
@@ -357,7 +357,7 @@ describe("import document permissions", () => {
 
   it("a verifier adds documents and files to a pending entry, then approves it", async () => {
     const store = await userToken(token, "Store Manager");
-    const accounts = await userToken(token, "Accounts");
+    const accounts = await userToken(token, "Finance");
     const other = await userToken(token, "Store Manager");
     const e = (await createEntry(store.token, { action: "submit", ...(await importBody({ importShipment: { blNo: "BL-1", plNo: "PL-1" } })) } as never)).body.data;
     await uploadPdf(e.id, store.token, "BL");
@@ -378,7 +378,7 @@ describe("import document permissions", () => {
 
   it("after posting only inventory FULL can edit, upload or delete (with a reason), audit-logged, stock and cost unchanged", async () => {
     const store = await userToken(token, "Store Manager");
-    const accounts = await userToken(token, "Accounts");
+    const accounts = await userToken(token, "Finance");
     const p = await product(token);
     const e = (await createEntry(store.token, { action: "submit", ...(await importBody({ product: p, importShipment: { ciNo: "CI-1", boeNo: "C-1" } })) } as never)).body.data;
     const mine = (await uploadPdf(e.id, store.token, "CI")).body.data[0];
