@@ -103,7 +103,7 @@ export function InventorySettingsForm({ initial }: { initial: SettingsDto }) {
         />
         <Toggle
           label="Stock counts need approval"
-          description="Off: whoever finishes a count reviews the differences and posts the adjustment. On: another user with approval rights must review and approve it."
+          description="Off: whoever finishes a count reviews the differences and posts the adjustment. On: another user with approval rights must review and approve it. Admins always finish and post directly."
           checked={s.countsNeedApproval}
           onChange={(v) => setS({ ...s, countsNeedApproval: v })}
         />

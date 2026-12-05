@@ -51,6 +51,7 @@ export function CountWork({ caps, initial }: { caps: StockCaps; initial: CountDt
     void loadVariance();
   }, [loadVariance]);
 
+  const autoPost = caps.canFull;
   const submittedText = c.approvalRequired ? "Submitted for approval." : "Count finished. Review the differences and post the adjustment.";
 
   async function act(action: "start" | "submit" | "approve" | "cancel" | "request-recount", body?: unknown, message?: string) {
@@ -58,7 +59,13 @@ export function CountWork({ caps, initial }: { caps: StockCaps; initial: CountDt
     try {
       const next = await keyed<CountDto>(`/stock-counts/${c.id}/${action}`, body);
       setC(next);
-      setNotice(message ? { kind: "success", message } : null);
+      const resolvedMessage =
+        action === "submit" && next.status === "APPROVED"
+          ? next.adjustmentEntry
+            ? "Count approved and posted. Differences were posted as a stock adjustment and the products are released."
+            : "Count approved. No differences — no adjustment was needed and the products are released."
+          : message;
+      setNotice(resolvedMessage ? { kind: "success", message: resolvedMessage } : null);
       setRecountIds([]);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
@@ -134,7 +141,7 @@ export function CountWork({ caps, initial }: { caps: StockCaps; initial: CountDt
             <span className={base.mono} style={{ fontSize: "inherit" }}>
               {c.number}
             </span>
-            <Tag kind={COUNT_STATUS_TAG[c.status]}>{COUNT_STATUS_LABEL[c.status]}</Tag>
+            <Tag kind={COUNT_STATUS_TAG[c.status]}>{c.status === "SUBMITTED" && !c.approvalRequired ? "Ready to post" : COUNT_STATUS_LABEL[c.status]}</Tag>
             {c.blindCount ? <Tag kind="gray">Blind</Tag> : null}
           </h1>
           <p className={base.detailSub}>
@@ -240,7 +247,7 @@ export function CountWork({ caps, initial }: { caps: StockCaps; initial: CountDt
                 {c.progress.total - c.progress.counted} line(s) not counted yet
               </span>
               <Button onClick={() => (c.progress.counted < c.progress.total ? setConfirmSubmit(true) : act("submit", undefined, submittedText))} disabled={!!busy || c.progress.recount > 0}>
-                {busy === "submit" ? "Submitting…" : c.approvalRequired ? "Submit for approval" : "Finish count"}
+                {busy === "submit" ? (autoPost ? "Posting…" : "Submitting…") : autoPost ? "Finish & post" : c.approvalRequired ? "Submit for approval" : "Finish count"}
               </Button>
             </div>
           ) : null}
@@ -263,8 +270,8 @@ export function CountWork({ caps, initial }: { caps: StockCaps; initial: CountDt
 
       <Modal
         open={confirmSubmit}
-        title="Submit with uncounted lines?"
-        primaryText="Submit — uncounted = 0"
+        title={autoPost ? "Finish & post with uncounted lines?" : "Submit with uncounted lines?"}
+        primaryText={autoPost ? "Finish & post — uncounted = 0" : "Submit — uncounted = 0"}
         primaryKind="danger"
         submitting={busy === "submit"}
         onClose={() => setConfirmSubmit(false)}

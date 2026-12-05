@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canPostDirectly } from "@/modules/inventory/domain/rules";
+import { canAutoApproveCount, canPostDirectly, canReviewCount } from "@/modules/inventory/domain/rules";
 
 const admin = { full: true, canCreate: true, canSeeCost: true };
 const storeManager = { full: false, canCreate: true, canSeeCost: false };
@@ -35,5 +35,30 @@ describe("canPostDirectly", () => {
     expect(canPostDirectly(admin, "DAMAGE_WRITE_OFF", writeOffs, false)).toBe(false);
     expect(canPostDirectly(storeManager, "DAMAGE_WRITE_OFF", writeOffs, false)).toBe(false);
     expect(canPostDirectly(storeManager, "SALE", writeOffs, false)).toBe(true);
+  });
+});
+
+describe("canReviewCount & canAutoApproveCount", () => {
+  const adminReviewer = { canCreate: true, canApprove: true, full: true };
+  const managerReviewer = { canCreate: true, canApprove: true, full: false };
+  const counterReviewer = { canCreate: true, canApprove: false, full: false };
+  const viewerReviewer = { canCreate: false, canApprove: false, full: false };
+
+  it("inventory FULL always auto-approves on submit and can always review", () => {
+    expect(canAutoApproveCount({ full: true })).toBe(true);
+    expect(canAutoApproveCount({ full: false })).toBe(false);
+    expect(canReviewCount(adminReviewer, true, true)).toBe(true);
+    expect(canReviewCount(adminReviewer, false, true)).toBe(true);
+  });
+
+  it("approval on: non-FULL requires APPROVE and cannot self-approve", () => {
+    expect(canReviewCount(managerReviewer, true, false)).toBe(true);
+    expect(canReviewCount(managerReviewer, true, true)).toBe(false);
+    expect(canReviewCount(counterReviewer, true, false)).toBe(false);
+  });
+
+  it("approval off: anyone with CREATE can review (including submitter), viewer cannot", () => {
+    expect(canReviewCount(counterReviewer, false, true)).toBe(true);
+    expect(canReviewCount(viewerReviewer, false, false)).toBe(false);
   });
 });

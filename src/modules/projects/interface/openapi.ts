@@ -232,3 +232,7 @@ path("post", "/projects/{id}/documents", "Cost statement PDF", `${VIEW} Requires
   request: { params: IdParams },
   responses: { 202: json(dataOf(JobDto), "Queued"), ...errors(401, 403, 404) },
 });
+path("get", "/projects/{id}/cost-statement/export", "Cost statement Excel (.xlsx)", `${VIEW} Requires seeCost. Same sections and role visibility rules as the PDF (contract / margin only for seeMargin; overheads only for overheads ≥ VIEW + seeCost).`, {
+  request: { params: IdParams },
+  responses: { 200: { description: "Excel workbook (.xlsx)" }, ...errors(401, 403, 404) },
+});

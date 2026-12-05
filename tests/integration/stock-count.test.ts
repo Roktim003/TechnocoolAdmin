@@ -301,6 +301,24 @@ describe("stock count lifecycle", () => {
     expect((await getCount(c.id, outsider.token)).status).toBe(403);
     expect((await createCount(token, { warehouseId: B, scope: "SELECTED_PRODUCTS", scopeIds: [] }).catch((e) => e.message))).toMatch(/400/);
   });
+
+  it("admin (inventory FULL) auto-approves and posts on submit, releasing products immediately", async () => {
+    const p = await product(token);
+    await grn(token, A, [{ productId: p.id, qty: 5, unitPrice: "100" }]);
+    // Even with countsNeedApproval enabled, Admin posts directly without waiting for verification.
+    await prisma.inventorySettings.upsert({ where: { id: 1 }, create: { id: 1, countsNeedApproval: true }, update: { countsNeedApproval: true } });
+
+    const c = await counting([p.id], {}, token);
+    await countLine(c.id, lineOf(c, p.id).id, token, { countedQty: "7" });
+    const done = await submitCount(c.id, token);
+    expect(done.status).toBe(200);
+    expect(done.body.data).toMatchObject({ status: "APPROVED" });
+    expect(done.body.data.adjustmentEntry).toMatchObject({ number: `ADJ-${FY}-0001` });
+    expect(await balance(p.id, "A")).toMatchObject({ onHand: "7.000" });
+    expect(await prisma.notification.count({ where: { type: "STOCK_COUNT_SUBMITTED" } })).toBe(0);
+    // Products are unfrozen immediately so new stock entries can be posted.
+    expect((await createEntry(token, { ...issue(p.id, 1), projectId: await project() })).status).toBe(201);
+  });
 });
 
 describe("count sheet and warnings", () => {

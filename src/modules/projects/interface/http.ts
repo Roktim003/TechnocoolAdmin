@@ -23,6 +23,7 @@ import type { AttachmentTarget } from "../application/attachment.service";
 import type { ProjectsActor } from "../application/ports";
 import { ProjectErrors } from "../domain/errors";
 import { projects } from "./container";
+import { costStatementExcel } from "./documents";
 import { costSubtotals, summaryFor, toActivityDto, toCostDto, toCostHistoryDto, toEntryRowDto, toHistoryDto, toMaterialDto, toProjectAttachmentDto, toProjectDto, toProjectOptionDto } from "./mappers";
 
 /* Thin HTTP adapters: parse + validate → call the service → map. */
@@ -214,6 +215,12 @@ export const projectHandlers = {
     await p().projects.get(projectId);
     const r = await p().documents.enqueue({ projectId, userId: a.actorId, userName: a.name, showMargin: a.canSeeMargin, showOverheads: a.canSeeOverheads });
     return { status: 202, data: { jobId: r.jobId, kind: "PROJECT_COST_STATEMENT", status: "queued" }, headers: { Location: `/api/v1/documents/${r.jobId}` } };
+  }),
+  costStatementExcel: authedRoute<IdParams>(VIEW, async (ctx) => {
+    const a = actorOf(ctx);
+    if (!a.canSeeCost) throw ProjectErrors.costHidden();
+    const { bytes, fileName } = await costStatementExcel({ projectId: id(ctx), userName: a.name, showMargin: a.canSeeMargin, showOverheads: a.canSeeOverheads });
+    return { file: { body: bytes, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename: fileName } };
   }),
 };
 

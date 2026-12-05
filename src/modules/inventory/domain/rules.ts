@@ -30,11 +30,21 @@ export function canPostDirectly(user: { full: boolean; canCreate: boolean; canSe
 
 /**
  * May this user review a submitted stock count (approve it, or send lines back for a recount)?
- * With "counts need approval" on: inventory APPROVE and not the person who submitted it.
- * Off: everyone who can count (inventory CREATE), the submitter included.
+ * - Inventory FULL (Admin / Accounts) can always review and approve, even their own count.
+ * - With "counts need approval" on: inventory APPROVE and not the person who submitted it.
+ * - Off: everyone who can count (inventory CREATE), the submitter included.
  */
-export function canReviewCount(user: { canCreate: boolean; canApprove: boolean }, needsApproval: boolean, isSubmitter: boolean): boolean {
+export function canReviewCount(user: { canCreate: boolean; canApprove: boolean; full?: boolean }, needsApproval: boolean, isSubmitter: boolean): boolean {
+  if (user.full) return true;
   return needsApproval ? user.canApprove && !isSubmitter : user.canCreate;
+}
+
+/**
+ * May this user finish and auto-approve a stock count in one step on submit (no separate verification)?
+ * Inventory FULL (Admin / Accounts) posts counts directly without waiting for approval.
+ */
+export function canAutoApproveCount(user: { full: boolean }): boolean {
+  return user.full;
 }
 
 export function assertEditable(status: EntryStatus): void {

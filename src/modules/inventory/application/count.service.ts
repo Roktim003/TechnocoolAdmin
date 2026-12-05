@@ -5,7 +5,7 @@ import { BusinessRuleError } from "@/shared/errors/app-error";
 import { d, money, ZERO, type Dec } from "../domain/decimal";
 import { InventoryErrors } from "../domain/errors";
 import { fiscalYear, formatDocNumber, todayInDhaka } from "../domain/numbering";
-import { normalizeSerial, canReviewCount } from "../domain/rules";
+import { normalizeSerial, canAutoApproveCount, canReviewCount } from "../domain/rules";
 import type { Condition } from "../domain/types";
 import { draftRef, type StockPostingService } from "./posting.service";
 import { noEvents, type InventoryActor, type InventoryEvents, type InventoryStore, type InventoryUnitOfWork, type WarehouseRef } from "./ports";
@@ -148,7 +148,10 @@ export class CountService {
 
   /** May the actor review this submitted count (approve / request a recount)? */
   canReview(actor: InventoryActor, c: CountRecord, needsApproval: boolean): boolean {
-    return actor.warehouseIds.includes(c.warehouse.id) && canReviewCount({ canCreate: hasLevel(actor.level, "CREATE"), canApprove: hasLevel(actor.level, "APPROVE") }, needsApproval, c.submittedBy?.id === actor.actorId);
+    return (
+      actor.warehouseIds.includes(c.warehouse.id) &&
+      canReviewCount({ canCreate: hasLevel(actor.level, "CREATE"), canApprove: hasLevel(actor.level, "APPROVE"), full: hasLevel(actor.level, "FULL") }, needsApproval, c.submittedBy?.id === actor.actorId)
+    );
   }
 
   /**
@@ -303,6 +306,8 @@ export class CountService {
 
   async submit(actor: InventoryActor, id: string, opts: { markUncountedAsZero?: boolean } = {}): Promise<CountRecord> {
     let needsApproval = true;
+    const autoApprove = canAutoApproveCount({ full: hasLevel(actor.level, "FULL") });
+    let productIds: string[] = [];
     await this.d.uow.transaction(async (store) => {
       const c = await store.counts.lock(id);
       if (!c) throw new NotFoundError("Stock count");
@@ -319,10 +324,19 @@ export class CountService {
       needsApproval = await this.needsApproval(store);
       await store.counts.update(id, { status: "SUBMITTED", submittedAt: new Date(), submittedById: actor.actorId });
       await store.audit.record(actor, { action: "stock_count.submit", entityType: "StockCount", entityId: id, before: { status: "COUNTING" }, after: { status: "SUBMITTED", markedZero: open.length } });
+      if (autoApprove) {
+        const fresh = (await store.counts.get(id))!;
+        productIds = await this.applyApproval(store, actor, fresh, { fromStatus: "SUBMITTED", autoApproved: true });
+      }
     });
     const c = (await this.store.counts.get(id))!;
-    // Approvers are only told when someone else has to approve it.
-    if (needsApproval) await this.events.count("submitted", this.eventInfo(c), { actorId: actor.actorId });
+    if (autoApprove) {
+      await this.events.count("approved", this.eventInfo(c), { actorId: actor.actorId });
+      if (productIds.length) await this.events.stockChanged(productIds);
+    } else if (needsApproval) {
+      // Approvers are only told when someone else has to approve it.
+      await this.events.count("submitted", this.eventInfo(c), { actorId: actor.actorId });
+    }
     return c;
   }
 
@@ -364,72 +378,83 @@ export class CountService {
       if (!c) throw new NotFoundError("Stock count");
       if (c.status !== "SUBMITTED") throw countErrors.wrongStatus("approve", c.status);
       this.assertApprover(actor, c, await this.needsApproval(store));
-
-      const lines: { productId: string; qty: string; condition: Condition; adjustDirection: "GAIN" | "LOSS"; serials: string[] }[] = [];
-      for (const l of c.lines) {
-        const v = lineVariance(l);
-        if (v === null) throw countErrors.notCounted(1);
-        if (l.product.trackSerial) {
-          const missing = l.serials.filter((s) => s.result === "MISSING").map((s) => s.serial);
-          const unexpected = l.serials.filter((s) => s.result === "UNEXPECTED").map((s) => s.serial);
-          if (!v.eq(unexpected.length - missing.length)) throw countErrors.serialMismatch(l.product.code);
-          if (missing.length) lines.push({ productId: l.product.id, qty: d(missing.length).toFixed(3), condition: l.condition, adjustDirection: "LOSS", serials: missing });
-          if (unexpected.length) lines.push({ productId: l.product.id, qty: d(unexpected.length).toFixed(3), condition: l.condition, adjustDirection: "GAIN", serials: unexpected });
-        } else if (!v.isZero()) {
-          lines.push({ productId: l.product.id, qty: v.abs().toFixed(3), condition: l.condition, adjustDirection: v.gt(0) ? "GAIN" : "LOSS", serials: [] });
-        }
-      }
-
-      const at = new Date();
-      // Unfreeze first (same transaction), so the adjustment itself may post.
-      await store.counts.update(id, { status: "APPROVED", approvedAt: at, approvedById: actor.actorId });
-      let entryNumber: string | null = null;
-      if (lines.length) {
-        const entryId = await store.createEntry({
-          type: "STOCK_ADJUSTMENT",
-          entryDate: todayInDhaka(),
-          warehouseId: c.warehouse.id,
-          toWarehouseId: null,
-          supplierId: null,
-          customerId: null,
-          projectId: null,
-          originalEntryId: null,
-          poNumberText: null,
-          supplierInvoiceNo: null,
-          lcNo: null,
-          billOfEntryNo: null,
-          challanNo: null,
-          siteAddress: null,
-          receivedBy: null,
-          vehicle: null,
-          reason: `Stock count ${c.number}`,
-          description: `Differences found by stock count ${c.number} (${c.warehouse.name}).`,
-          customerPhone: null,
-          customerAddress: null,
-          notes: c.notes,
-          currency: "BDT",
-          exchangeRate: "1",
-          discountAmount: "0",
-          vatPercent: "0",
-          lines: lines.map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: "0", condition: l.condition, originalLineId: null, adjustDirection: l.adjustDirection, note: null, serials: l.serials })),
-          charges: [],
-          draftRef: draftRef(),
-          status: "DRAFT",
-          createdById: c.submittedBy?.id ?? actor.actorId,
-        });
-        await this.d.posting.post(store, entryId, actor, { approverId: actor.actorId });
-        await store.counts.update(id, { adjustmentEntryId: entryId });
-        const entry = (await store.entry(entryId))!;
-        entryNumber = entry.number;
-        productIds = [...new Set(lines.map((l) => l.productId))];
-        await store.audit.record(actor, { action: "stock_entry.post", entityType: "StockEntry", entityId: entryId, after: { number: entry.number, type: entry.type, fromCount: c.number, costTotal: entry.costTotal, lines: entry.lines.map((x) => ({ product: x.product.code, qty: x.qty, direction: x.adjustDirection, unitCostBdt: x.unitCostBdt, serials: x.serials.map((s) => s.serial) })) } });
-      }
-      await store.audit.record(actor, { action: "stock_count.approve", entityType: "StockCount", entityId: id, before: { status: "SUBMITTED" }, after: { status: "APPROVED", adjustment: entryNumber, adjustedLines: lines.length } });
+      productIds = await this.applyApproval(store, actor, c, { fromStatus: "SUBMITTED" });
     });
     const c = (await this.store.counts.get(id))!;
     await this.events.count("approved", this.eventInfo(c), { actorId: actor.actorId });
     if (productIds.length) await this.events.stockChanged(productIds);
     return c;
+  }
+
+  private async applyApproval(store: InventoryStore, actor: InventoryActor, c: CountRecord, opts: { fromStatus: "COUNTING" | "SUBMITTED"; autoApproved?: boolean }): Promise<string[]> {
+    const lines: { productId: string; qty: string; condition: Condition; adjustDirection: "GAIN" | "LOSS"; serials: string[] }[] = [];
+    for (const l of c.lines) {
+      const v = lineVariance(l);
+      if (v === null) throw countErrors.notCounted(1);
+      if (l.product.trackSerial) {
+        const missing = l.serials.filter((s) => s.result === "MISSING").map((s) => s.serial);
+        const unexpected = l.serials.filter((s) => s.result === "UNEXPECTED").map((s) => s.serial);
+        if (!v.eq(unexpected.length - missing.length)) throw countErrors.serialMismatch(l.product.code);
+        if (missing.length) lines.push({ productId: l.product.id, qty: d(missing.length).toFixed(3), condition: l.condition, adjustDirection: "LOSS", serials: missing });
+        if (unexpected.length) lines.push({ productId: l.product.id, qty: d(unexpected.length).toFixed(3), condition: l.condition, adjustDirection: "GAIN", serials: unexpected });
+      } else if (!v.isZero()) {
+        lines.push({ productId: l.product.id, qty: v.abs().toFixed(3), condition: l.condition, adjustDirection: v.gt(0) ? "GAIN" : "LOSS", serials: [] });
+      }
+    }
+
+    const at = new Date();
+    // Unfreeze first (same transaction), so the adjustment itself may post.
+    await store.counts.update(c.id, { status: "APPROVED", approvedAt: at, approvedById: actor.actorId });
+    let entryNumber: string | null = null;
+    let productIds: string[] = [];
+    if (lines.length) {
+      const entryId = await store.createEntry({
+        type: "STOCK_ADJUSTMENT",
+        entryDate: todayInDhaka(),
+        warehouseId: c.warehouse.id,
+        toWarehouseId: null,
+        supplierId: null,
+        customerId: null,
+        projectId: null,
+        originalEntryId: null,
+        poNumberText: null,
+        supplierInvoiceNo: null,
+        lcNo: null,
+        billOfEntryNo: null,
+        challanNo: null,
+        siteAddress: null,
+        receivedBy: null,
+        vehicle: null,
+        reason: `Stock count ${c.number}`,
+        description: `Differences found by stock count ${c.number} (${c.warehouse.name}).`,
+        customerPhone: null,
+        customerAddress: null,
+        notes: c.notes,
+        currency: "BDT",
+        exchangeRate: "1",
+        discountAmount: "0",
+        vatPercent: "0",
+        lines: lines.map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: "0", condition: l.condition, originalLineId: null, adjustDirection: l.adjustDirection, note: null, serials: l.serials })),
+        charges: [],
+        draftRef: draftRef(),
+        status: "DRAFT",
+        createdById: c.submittedBy?.id ?? actor.actorId,
+      });
+      await this.d.posting.post(store, entryId, actor, { approverId: actor.actorId });
+      await store.counts.update(c.id, { adjustmentEntryId: entryId });
+      const entry = (await store.entry(entryId))!;
+      entryNumber = entry.number;
+      productIds = [...new Set(lines.map((l) => l.productId))];
+      await store.audit.record(actor, { action: "stock_entry.post", entityType: "StockEntry", entityId: entryId, after: { number: entry.number, type: entry.type, fromCount: c.number, costTotal: entry.costTotal, lines: entry.lines.map((x) => ({ product: x.product.code, qty: x.qty, direction: x.adjustDirection, unitCostBdt: x.unitCostBdt, serials: x.serials.map((s) => s.serial) })) } });
+    }
+    await store.audit.record(actor, {
+      action: "stock_count.approve",
+      entityType: "StockCount",
+      entityId: c.id,
+      before: { status: opts.fromStatus },
+      after: { status: "APPROVED", adjustment: entryNumber, adjustedLines: lines.length, ...(opts.autoApproved ? { autoApproved: true } : {}) },
+    });
+    return productIds;
   }
 
   /** Creator or FULL, any time before approval: unfreezes, no stock change. */

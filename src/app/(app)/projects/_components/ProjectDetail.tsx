@@ -102,8 +102,21 @@ export function ProjectDetail({ caps, initial, saved, initialTab }: { caps: Proj
       subtitle: p.code,
       load: async (signal) => {
         const job = (await api<{ data: { jobId: string } }>(`/projects/${p.id}/documents`, { method: "POST" })).data;
-        return waitForDocument(job.jobId, `${p.code}.pdf`, signal);
+        return waitForDocument(job.jobId, `${p.code}-cost-statement.pdf`, signal);
       },
+    });
+  }
+
+  /** Opens the spreadsheet viewer with the Excel (.xlsx) cost statement and a download action. */
+  function excel() {
+    setPdfReq({
+      title: "Cost statement",
+      subtitle: p.code,
+      format: "xlsx",
+      load: async () => ({
+        url: `/api/v1/projects/${p.id}/cost-statement/export`,
+        fileName: `${p.code}-cost-statement.xlsx`,
+      }),
     });
   }
 
@@ -165,9 +178,14 @@ export function ProjectDetail({ caps, initial, saved, initialTab }: { caps: Proj
               </Link>
             ) : null}
             {p.actions.costStatement ? (
-              <Button kind="secondary" onClick={pdf} disabled={!!pdfReq}>
-                Cost statement PDF
-              </Button>
+              <>
+                <Button kind="secondary" onClick={pdf} disabled={!!pdfReq}>
+                  Cost statement PDF
+                </Button>
+                <Button kind="secondary" onClick={excel} disabled={!!pdfReq}>
+                  Cost statement Excel
+                </Button>
+              </>
             ) : null}
             <PdfViewer request={pdfReq} onClose={closePdf} />
           </div>

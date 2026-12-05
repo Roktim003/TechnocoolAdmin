@@ -11,7 +11,9 @@ import * as voidRoute from "@/app/api/v1/projects/[id]/costs/[costId]/void/route
 import * as costFilesRoute from "@/app/api/v1/projects/[id]/costs/[costId]/attachments/route";
 import * as filesRoute from "@/app/api/v1/projects/[id]/attachments/route";
 import * as optionsRoute from "@/app/api/v1/projects/options/route";
+import ExcelJS from "exceljs";
 import * as documentsRoute from "@/app/api/v1/projects/[id]/documents/route";
+import * as costStatementExcelRoute from "@/app/api/v1/projects/[id]/cost-statement/export/route";
 import { projects } from "@/modules/projects/interface/container";
 import { costStatementHtml } from "@/modules/projects/interface/documents";
 import { getQueue, QUEUES } from "@/shared/queue/queue";
@@ -399,6 +401,45 @@ describe("alerts and documents", () => {
     expect(without).toContain("Crane hire");
     expect(without).toContain("Project cost statement");
   });
+
+  it("cost statement Excel (.xlsx): downloads workbook with same role visibility rules as PDF", async () => {
+    const pr = await newProject({ contractValue: "80000" });
+    await addCost(pr.id, { amount: "1500", description: "Crane hire", category: "TRANSPORT" });
+    await addCost(pr.id, { amount: "2000", description: "Store overhead", category: "STORE_CHARGE" });
+
+    // Admin (seeCost + seeMargin + overheads): gets Summary, Material, Other costs, Overheads + Contract & margin
+    const res = await call(costStatementExcelRoute.GET, "GET", "/x", { token, params: { id: pr.id } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("spreadsheetml.sheet");
+    expect(res.headers.get("content-disposition")).toContain(`${pr.code}-cost-statement.xlsx`);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(res.bytes as unknown as ArrayBuffer);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(["Summary", "Material", "Other costs", "Overheads"]);
+    const summaryText = wb.getWorksheet("Summary")!.getSheetValues().flat().filter(Boolean).join(" ");
+    expect(summaryText).toContain("Contract & margin");
+    expect(summaryText).toContain("80000");
+    expect(summaryText).toContain("Full cost (BDT)");
+    const otherText = wb.getWorksheet("Other costs")!.getSheetValues().flat().filter(Boolean).join(" ");
+    expect(otherText).toContain("Crane hire");
+    const ohText = wb.getWorksheet("Overheads")!.getSheetValues().flat().filter(Boolean).join(" ");
+    expect(ohText).toContain("Store overhead");
+
+    // Manager (seeCost, no seeMargin, no overheads): no Overheads sheet and no Contract & margin section
+    const mgr = await userToken(token, "Manager", ["A"]);
+    const resMgr = await call(costStatementExcelRoute.GET, "GET", "/x", { token: mgr.token, params: { id: pr.id } });
+    expect(resMgr.status).toBe(200);
+    const wbMgr = new ExcelJS.Workbook();
+    await wbMgr.xlsx.load(resMgr.bytes as unknown as ArrayBuffer);
+    expect(wbMgr.worksheets.map((w) => w.name)).toEqual(["Summary", "Material", "Other costs"]);
+    const mgrSummaryText = wbMgr.getWorksheet("Summary")!.getSheetValues().flat().filter(Boolean).join(" ");
+    expect(mgrSummaryText).not.toContain("Contract");
+    expect(mgrSummaryText).not.toContain("80000");
+    expect(mgrSummaryText).not.toContain("Store charge");
+
+    // Store Manager (no seeCost): 403
+    const store = await userToken(token, "Store Manager", ["A"]);
+    expect((await call(costStatementExcelRoute.GET, "GET", "/x", { token: store.token, params: { id: pr.id } })).status).toBe(403);
+  });
 });
 
 /* ── general ── */
@@ -455,7 +496,7 @@ describe("idempotency, audit, attachments, OpenAPI", () => {
       ["/projects/{id}/status", "post"], ["/projects/{id}/status-history", "get"], ["/projects/{id}/activity", "get"], ["/projects/{id}/material", "get"], ["/projects/{id}/movements", "get"],
       ["/projects/{id}/costs", "get"], ["/projects/{id}/costs", "post"], ["/projects/{id}/costs/{costId}/void", "post"],
       ["/projects/{id}/attachments", "post"], ["/projects/{id}/attachments", "get"], ["/projects/{id}/attachments/{attachmentId}", "delete"],
-      ["/projects/{id}/costs/{costId}/attachments", "post"], ["/projects/{id}/costs/{costId}/attachments/{attachmentId}", "delete"], ["/projects/{id}/documents", "post"],
+      ["/projects/{id}/costs/{costId}/attachments", "post"], ["/projects/{id}/costs/{costId}/attachments/{attachmentId}", "delete"], ["/projects/{id}/documents", "post"], ["/projects/{id}/cost-statement/export", "get"],
     ];
     for (const [p, m] of expected) expect(doc.paths[p]?.[m], `${m} ${p}`).toBeDefined();
   });

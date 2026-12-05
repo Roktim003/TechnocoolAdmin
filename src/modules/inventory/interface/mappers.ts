@@ -240,7 +240,7 @@ export function countActions(c: CountRecord, a: InventoryActor, needsApproval = 
   const mine = c.createdBy.id === a.actorId;
   const full = hasLevel(a.level, "FULL");
   const creator = hasLevel(a.level, "CREATE") && inScope;
-  const approver = inScope && canReviewCount({ canCreate: hasLevel(a.level, "CREATE"), canApprove: hasLevel(a.level, "APPROVE") }, needsApproval, c.submittedBy?.id === a.actorId);
+  const approver = inScope && canReviewCount({ canCreate: hasLevel(a.level, "CREATE"), canApprove: hasLevel(a.level, "APPROVE"), full }, needsApproval, c.submittedBy?.id === a.actorId);
   return {
     edit: c.status === "DRAFT" && inScope && (mine || full),
     start: c.status === "DRAFT" && creator,
